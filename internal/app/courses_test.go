@@ -155,3 +155,53 @@ func TestCourseAdminCRUDConflictAndNotFound(t *testing.T) {
 		t.Fatal("deleting a missing course should fail")
 	}
 }
+
+// TestHidePECourses covers the console toggle: physical-education courses
+// (3003G… or 体育…) disappear from the admin list, its total and the app's
+// resource-centre list, and come back when the toggle is off.
+func TestHidePECourses(t *testing.T) {
+	a, _ := newCourseApp(t)
+	ctx := context.Background()
+	for _, in := range []CourseWriteInput{
+		{Code: "3003G0305", Name: "体育(Ⅲ)太极拳"},
+		{Code: "3003G0106", Name: "体育(Ⅰ)散打"},
+		{Code: "C9", Name: "体育保健"},
+		{Code: "3007B2106", Name: "数学分析（Ⅲ）"},
+	} {
+		if _, err := a.CreateCourseForAdmin(ctx, in, "admin"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cfg := a.cfg()
+	cfg.HidePECourses = true
+	a.SetConfigForTesting(cfg)
+	views, total, err := a.ListCoursesForAdmin(ctx, 50, 0, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(views) != 1 || views[0].Code != "3007B2106" {
+		t.Fatalf("admin list with PE hidden = %#v total=%d", views, total)
+	}
+	resourceCourses, err := a.ListResourceCourses(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resourceCourses) != 1 || resourceCourses[0].Code != "3007B2106" {
+		t.Fatalf("app course list with PE hidden = %#v", resourceCourses)
+	}
+
+	cfg.HidePECourses = false
+	a.SetConfigForTesting(cfg)
+	_, total, err = a.ListCoursesForAdmin(ctx, 50, 0, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 4 {
+		t.Fatalf("admin total with PE shown = %d, want 4", total)
+	}
+	resourceCourses, err = a.ListResourceCourses(ctx)
+	if err != nil || len(resourceCourses) != 4 {
+		t.Fatalf("app course list with PE shown = %#v err=%v", resourceCourses, err)
+	}
+}

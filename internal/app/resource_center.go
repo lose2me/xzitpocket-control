@@ -21,7 +21,7 @@ type ResourceCourseView struct {
 }
 
 func (a *App) ListResourceCourses(ctx context.Context) ([]ResourceCourseView, error) {
-	items, err := a.Store.ListResourceCourses(ctx)
+	items, err := a.Store.ListResourceCourses(ctx, a.cfg().HidePECourses)
 	if err != nil {
 		return nil, err
 	}

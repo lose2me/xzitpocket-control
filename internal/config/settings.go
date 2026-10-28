@@ -22,6 +22,7 @@ const (
 	SettingRiskLoginCount           = "CONTROL_RISK_LOGIN_COUNT"
 	SettingRiskDeviceCount          = "CONTROL_RISK_DEVICE_COUNT"
 	SettingDownloadMinContributions = "CONTROL_DOWNLOAD_MIN_CONTRIBUTIONS"
+	SettingHidePECourses            = "CONTROL_HIDE_PE_COURSES"
 	SettingCOSRegion                = "CONTROL_COS_REGION"
 	SettingCOSBucket                = "CONTROL_COS_BUCKET"
 	SettingCOSSecretID              = "CONTROL_COS_SECRET_ID"
@@ -105,6 +106,7 @@ var SettingSpecs = []SettingSpec{
 	{Key: SettingRiskDeviceCount, Group: "risk", Label: "设备数量阈值", Kind: SettingKindInt, Min: 1, Max: 1000},
 
 	{Key: SettingDownloadMinContributions, Group: "general", Label: "下载所需贡献资源数", Kind: SettingKindInt, Hint: "0 = 不限制；按已发布的教材和试卷贡献数计算", Min: 0, Max: 100000},
+	{Key: SettingHidePECourses, Group: "general", Label: "隐藏体育课程", Kind: SettingKindBool, Hint: "课程号为 3003G 开头或名称以「体育」开头的课程不在后台课程列表和 App 里显示"},
 
 	{Key: SettingCOSRegion, Group: "storage", Label: "地域", Kind: SettingKindString, Hint: "例如 ap-shanghai"},
 	{Key: SettingCOSBucket, Group: "storage", Label: "资源桶", Kind: SettingKindString},
@@ -176,6 +178,7 @@ func RuntimeValues(cfg Config) map[string]string {
 		SettingRiskLoginCount:           strconv.Itoa(cfg.RiskLoginCount),
 		SettingRiskDeviceCount:          strconv.Itoa(cfg.RiskDeviceCount),
 		SettingDownloadMinContributions: strconv.Itoa(cfg.DownloadMinContributions),
+		SettingHidePECourses:            strconv.FormatBool(cfg.HidePECourses),
 		SettingCOSRegion:                cfg.COSRegion,
 		SettingCOSBucket:                cfg.COSBucket,
 		SettingCOSSecretID:              cfg.COSSecretID,
@@ -273,6 +276,13 @@ func ApplyRuntime(cfg *Config, values map[string]string) error {
 	}
 	if err := parseInt(SettingDownloadMinContributions, 0, 100000, &cfg.DownloadMinContributions); err != nil {
 		return err
+	}
+	if raw, ok := get(SettingHidePECourses); ok {
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			return fmt.Errorf("%s 需要是 true 或 false", SettingHidePECourses)
+		}
+		cfg.HidePECourses = value
 	}
 
 	for key, target := range map[string]*string{

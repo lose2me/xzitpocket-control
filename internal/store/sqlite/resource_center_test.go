@@ -114,7 +114,7 @@ func TestResourceCoverUsesFirstAvailableCoverAndItsOwnVersion(t *testing.T) {
 	}
 	readCourse := func() ResourceCourse {
 		t.Helper()
-		courses, err := store.ListResourceCourses(ctx)
+		courses, err := store.ListResourceCourses(ctx, false)
 		if err != nil || len(courses) != 1 {
 			t.Fatalf("courses = %#v, err = %v", courses, err)
 		}

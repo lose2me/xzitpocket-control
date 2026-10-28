@@ -93,8 +93,8 @@ func initResourceRevisionTriggers(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func (s *Store) ListResourceCourses(ctx context.Context) ([]ResourceCourse, error) {
-	rows, err := s.DB.QueryContext(ctx, `
+func (s *Store) ListResourceCourses(ctx context.Context, hidePE bool) ([]ResourceCourse, error) {
+	query := `
 		SELECT c.code, c.name,
 			(SELECT COUNT(*) FROM question_bank_courses qbc
 				JOIN question_banks b ON b.id = qbc.question_bank_id
@@ -113,8 +113,13 @@ func (s *Store) ListResourceCourses(ctx context.Context) ([]ResourceCourse, erro
 				ORDER BY t.name, t.id LIMIT 1), ''),
 			COALESCE((SELECT revision FROM resource_revisions WHERE scope = c.code), 0)
 		FROM courses c
-		WHERE c.code <> ''
-		ORDER BY c.name ASC, c.code ASC`)
+		WHERE c.code <> ''`
+	if hidePE {
+		query += " AND NOT " + peCoursePredicate
+	}
+	query += `
+		ORDER BY c.name ASC, c.code ASC`
+	rows, err := s.DB.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}

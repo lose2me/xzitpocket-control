@@ -35,6 +35,10 @@ type Config struct {
 	// must have contributed before the app may download from the resource
 	// centre. Zero disables the requirement.
 	DownloadMinContributions int
+	// HidePECourses drops physical-education courses (course number 3003G… or
+	// name starting with 体育) from the console course list and the app's
+	// resource-centre course list.
+	HidePECourses bool
 
 	// Object storage + CDN used for textbook PDFs and their covers.
 	COSRegion    string
@@ -124,6 +128,7 @@ func Load() (Config, error) {
 		RiskLoginCount:           intConfigValue(values, "CONTROL_RISK_LOGIN_COUNT", 5),
 		RiskDeviceCount:          intConfigValue(values, "CONTROL_RISK_DEVICE_COUNT", 5),
 		DownloadMinContributions: intConfigValue(values, SettingDownloadMinContributions, 0),
+		HidePECourses:            boolConfigValue(values, SettingHidePECourses, true),
 		COSRegion:                configValue(values, "CONTROL_COS_REGION", ""),
 		COSBucket:                configValue(values, "CONTROL_COS_BUCKET", ""),
 		COSSecretID:              configValue(values, "CONTROL_COS_SECRET_ID", ""),
@@ -458,6 +463,14 @@ func ingestSwitch(values map[string]string, key string) IngestSwitch {
 		return IngestSwitch{}
 	}
 	return IngestSwitch{Disabled: !value}
+}
+
+func boolConfigValue(values map[string]string, key string, fallback bool) bool {
+	value, err := strconv.ParseBool(strings.TrimSpace(values[key]))
+	if err != nil {
+		return fallback
+	}
+	return value
 }
 
 func intConfigValue(values map[string]string, key string, fallback int) int {

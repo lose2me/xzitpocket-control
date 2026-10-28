@@ -34,7 +34,7 @@ func TestListSortWhitelists(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	courses, err := store.ListCourses(ctx, 10, 0, "", "resource_count", "desc")
+	courses, err := store.ListCourses(ctx, 10, 0, "", "resource_count", "desc", false)
 	if err != nil || len(courses) != 2 || courses[0].Code != "C2" {
 		t.Fatalf("course resource_count sort = %#v, err = %v", courses, err)
 	}

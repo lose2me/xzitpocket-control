@@ -146,11 +146,11 @@ func courseView(item sqlite.Course, books []sqlite.Textbook, resourceCount int, 
 }
 
 func (a *App) ListCoursesForAdmin(ctx context.Context, limit, offset int, search, sort, order string) ([]CourseView, int, error) {
-	items, err := a.Store.ListCourses(ctx, clampLimit(limit), max0(offset), search, sort, order)
+	items, err := a.Store.ListCourses(ctx, clampLimit(limit), max0(offset), search, sort, order, a.cfg().HidePECourses)
 	if err != nil {
 		return nil, 0, err
 	}
-	total, err := a.Store.CountCourses(ctx, search)
+	total, err := a.Store.CountCourses(ctx, search, a.cfg().HidePECourses)
 	if err != nil {
 		return nil, 0, err
 	}

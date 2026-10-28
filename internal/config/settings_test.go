@@ -135,6 +135,7 @@ func TestApplyRuntimeRejectsInvalid(t *testing.T) {
 		SettingOverviewScalePercent: "-1",
 		SettingRiskLoginWindow:      "soon",
 		SettingAIImageMaxEdge:       "10",
+		SettingHidePECourses:        "yes-please",
 	} {
 		cfg := Config{}
 		if err := ApplyRuntime(&cfg, map[string]string{key: value}); err == nil {
@@ -142,5 +143,21 @@ func TestApplyRuntimeRejectsInvalid(t *testing.T) {
 		} else if !strings.Contains(err.Error(), key) {
 			t.Fatalf("error for %s does not name the key: %v", key, err)
 		}
+	}
+}
+
+func TestApplyRuntimeHidePECourses(t *testing.T) {
+	cfg := Config{}
+	if err := ApplyRuntime(&cfg, map[string]string{SettingHidePECourses: "false"}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HidePECourses {
+		t.Fatal("false must disable the filter")
+	}
+	if err := ApplyRuntime(&cfg, map[string]string{SettingHidePECourses: "true"}); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.HidePECourses {
+		t.Fatal("true must enable the filter")
 	}
 }

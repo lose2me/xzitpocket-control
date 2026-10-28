@@ -99,16 +99,28 @@ func courseOrderBy(sort, order string) string {
 	return column + " " + direction + ", c.id"
 }
 
-func courseWhere(search string) (string, []any) {
-	if search = strings.TrimSpace(search); search == "" {
+// peCoursePredicate matches physical-education courses. The school numbers them
+// 3003G… and names them 体育(Ⅰ)…, so either field identifies them.
+const peCoursePredicate = `(c.code LIKE '3003G%' OR c.name LIKE '体育%')`
+
+func courseWhere(search string, hidePE bool) (string, []any) {
+	clauses := make([]string, 0, 2)
+	args := make([]any, 0, 2)
+	if search = strings.TrimSpace(search); search != "" {
+		like := "%" + escapeLike(search) + "%"
+		clauses = append(clauses, "(c.code LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\')")
+		args = append(args, like, like)
+	}
+	if hidePE {
+		clauses = append(clauses, "NOT "+peCoursePredicate)
+	}
+	if len(clauses) == 0 {
 		return "", nil
 	}
-	like := "%" + escapeLike(search) + "%"
-	return " WHERE (c.code LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\')",
-		[]any{like, like}
+	return " WHERE " + strings.Join(clauses, " AND "), args
 }
 
-func (s *Store) ListCourses(ctx context.Context, limit, offset int, search, sort, order string) ([]Course, error) {
+func (s *Store) ListCourses(ctx context.Context, limit, offset int, search, sort, order string, hidePE bool) ([]Course, error) {
 	if limit <= 0 {
 		limit = 50
 	} else if limit > 200 {
@@ -117,7 +129,7 @@ func (s *Store) ListCourses(ctx context.Context, limit, offset int, search, sort
 	if offset < 0 {
 		offset = 0
 	}
-	where, args := courseWhere(search)
+	where, args := courseWhere(search, hidePE)
 	args = append(args, limit, offset)
 	rows, err := s.DB.QueryContext(ctx, "SELECT "+courseColumns+" FROM courses c"+where+
 		" ORDER BY "+courseOrderBy(sort, order)+" LIMIT ? OFFSET ?", args...)
@@ -136,8 +148,8 @@ func (s *Store) ListCourses(ctx context.Context, limit, offset int, search, sort
 	return result, rows.Err()
 }
 
-func (s *Store) CountCourses(ctx context.Context, search string) (int, error) {
-	where, args := courseWhere(search)
+func (s *Store) CountCourses(ctx context.Context, search string, hidePE bool) (int, error) {
+	where, args := courseWhere(search, hidePE)
 	var count int
 	err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM courses c"+where, args...).Scan(&count)
 	return count, err
