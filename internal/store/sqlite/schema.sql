@@ -317,6 +317,31 @@ CREATE TABLE IF NOT EXISTS textbook_courses (
     PRIMARY KEY (textbook_id, course_code)
 );
 
+-- AI textbook fitting. One row per candidate group (same textbook name); the
+-- fingerprint of the group content keeps an unchanged group from being sent to
+-- the model twice.
+CREATE TABLE IF NOT EXISTS textbook_fit_tasks (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
+    fingerprint TEXT NOT NULL DEFAULT '',
+    item_count INTEGER NOT NULL DEFAULT 0,
+    merged_count INTEGER NOT NULL DEFAULT 0,
+    items_json TEXT NOT NULL DEFAULT '[]',
+    result_json TEXT NOT NULL DEFAULT '[]',
+    error TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    prompts_json TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    started_at INTEGER NOT NULL DEFAULT 0,
+    finished_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_textbook_fit_tasks_status ON textbook_fit_tasks(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_textbook_fit_tasks_scope ON textbook_fit_tasks(scope, created_at);
+
 CREATE INDEX IF NOT EXISTS idx_courses_name ON courses(name);
 CREATE INDEX IF NOT EXISTS idx_textbooks_name ON textbooks(name);
 CREATE INDEX IF NOT EXISTS idx_textbooks_course ON textbooks(course_code);

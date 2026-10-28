@@ -403,6 +403,16 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminAITaskCancel(w, r, segment(path, 2))
 	case r.Method == http.MethodGet && pathMatchesID(path, "admin", "ai-analyses"):
 		s.adminAITaskDetail(w, r, segment(path, 2))
+	case r.Method == http.MethodGet && path == "/admin/textbook-fits":
+		s.adminTextbookFits(w, r)
+	case r.Method == http.MethodPost && path == "/admin/textbook-fits":
+		s.adminTextbookFitScan(w, r)
+	case r.Method == http.MethodGet && pathMatchesID(path, "admin", "textbook-fits"):
+		s.adminTextbookFit(w, r, segment(path, 2))
+	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "retry", "admin", "textbook-fits"):
+		s.adminTextbookFitRetry(w, r, segment(path, 2))
+	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "cancel", "admin", "textbook-fits"):
+		s.adminTextbookFitCancel(w, r, segment(path, 2))
 	case r.Method == http.MethodGet && path == "/admin/courses":
 		s.adminCourses(w, r)
 	case r.Method == http.MethodPost && path == "/admin/courses":
@@ -661,6 +671,8 @@ func adminPageFor(path, method string) (string, bool) {
 		path == "/admin/library-cdks" || strings.HasPrefix(path, "/admin/library-cdks/"):
 		return "library", write
 	case path == "/admin/textbooks" || strings.HasPrefix(path, "/admin/textbooks/"):
+		return "textbooks", write
+	case path == "/admin/textbook-fits" || strings.HasPrefix(path, "/admin/textbook-fits/"):
 		return "textbooks", write
 	case path == "/admin/textbook-submissions" || strings.HasPrefix(path, "/admin/textbook-submissions/"):
 		return "textbook-submissions", write

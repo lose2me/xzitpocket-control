@@ -399,6 +399,54 @@ body {
   max-width: 980px;
 }
 
+/* Boolean runtime settings: a bordered box keeps the switch aligned with the
+   outlined text fields next to it instead of floating in the column. */
+.setting-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 6px 6px 16px;
+  border: 1px solid #c5cdd1;
+  border-radius: 4px;
+  background: #fff;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+
+.setting-toggle:hover {
+  border-color: #176b4d;
+}
+
+.setting-toggle--readonly {
+  background: #f5f7f8;
+  color: #6b7c84;
+}
+
+.setting-toggle__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.setting-toggle__label {
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: #24343b;
+}
+
+.setting-toggle__hint {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: #6b7c84;
+}
+
+.setting-toggle__control {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
 .school-calendar-range {
   flex: 1 1 280px;
   min-width: 240px;

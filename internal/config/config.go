@@ -85,6 +85,11 @@ type Config struct {
 	AIAnalysisSystem      string
 	AIPrecheckInstruction string
 	AIAnalysisInstruction string
+	// AIFit* drive the textbook de-duplication pass. It reuses the analysis
+	// windows and model; the prompts are editable from the console.
+	AIFitEnabled     bool
+	AIFitSystem      string
+	AIFitInstruction string
 }
 
 // AdminPages are the console pages that can be granted read/write access.
@@ -159,6 +164,9 @@ func Load() (Config, error) {
 		AIAnalysisSystem:         configValue(values, SettingAIAnalysisSystem, ai.DefaultAnalysisSystem),
 		AIPrecheckInstruction:    configValue(values, SettingAIPrecheckInstruction, ai.DefaultPrecheckInstruction),
 		AIAnalysisInstruction:    configValue(values, SettingAIAnalysisInstruction, ai.DefaultAnalysisInstruction),
+		AIFitEnabled:             boolConfigValue(values, SettingAIFitEnabled, true),
+		AIFitSystem:              configValue(values, SettingAIFitSystem, ai.DefaultFitSystem),
+		AIFitInstruction:         configValue(values, SettingAIFitInstruction, ai.DefaultFitInstruction),
 	}
 	// AI is enabled whenever a key is configured; there is no separate switch.
 	cfg.AIAnalysisEnabled = strings.TrimSpace(cfg.AIAPIKey) != ""

@@ -426,6 +426,13 @@ import { template } from './template.js';
       const textbookDialog = ref(false);
       const textbookEditingId = ref('');
       const textbookForm = ref({ name: '', tags: '', courseCodes: [] });
+      const textbookFits = ref([]);
+      const textbookFitTotal = ref(0);
+      const textbookFitSearch = ref('');
+      const textbookFitPage = ref(1);
+      const textbookFitSortBy = ref([]);
+      const textbookFitScanning = ref(false);
+      const sortTextbookFits = setLocalSort(textbookFitSortBy, textbookFitPage);
       const textbookSubmissions = ref([]);
       const textbookSubmissionTotal = ref(0);
       const archivedTextbooks = ref([]);
@@ -864,6 +871,16 @@ import { template } from './template.js';
         { title: '耗时', key: 'elapsed', sortable: false, align: 'center', width: '8%' },
         { title: '更新时间', key: 'updated_at', width: '14%' }
       ];
+      const textbookFitHeaders = [
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '26%' },
+        { title: '教材名称', key: 'scope', width: '28%' },
+        { title: '记录数', key: 'item_count', align: 'center', width: '9%' },
+        { title: '合并', key: 'merged_count', align: 'center', width: '8%' },
+        { title: '状态', key: 'status', align: 'center', width: '10%' },
+        { title: '更新时间', key: 'updated_at', width: '18%' }
+      ];
+      const textbookFitStatusLabel = (status) => ({ queued: '排队中', running: '拟合中', succeeded: '已完成', failed: '失败', cancelled: '取消' }[status] || valueOrDash(status));
+      const textbookFitStatusColor = (status) => ({ queued: 'info', running: 'warning', succeeded: 'success', failed: 'error', cancelled: 'grey' }[status] || 'grey');
       const aiDoneIcon = (done) => done ? 'mdi-check-circle' : 'mdi-minus-circle-outline';
       const aiDoneColor = (done) => done ? 'success' : 'grey';
       const aiSolvableLabel = (value) => value === 1 ? '可解析' : value === 0 ? '不可解析' : '未检测';
@@ -1482,6 +1499,50 @@ import { template } from './template.js';
         aiTasks.value = out.items || [];
         aiTotal.value = out.total || 0;
       };
+      const loadTextbookFits = async () => {
+        if (!canRead('textbooks')) return;
+        const out = await api('/api/v1/admin/textbook-fits?limit=200&q=' + encodeURIComponent(textbookFitSearch.value || ''));
+        textbookFits.value = out.items || [];
+        textbookFitTotal.value = out.total || 0;
+      };
+      const scanTextbookFits = () => call(async () => {
+        textbookFitScanning.value = true;
+        try {
+          const out = await api('/api/v1/admin/textbook-fits', { method: 'POST', body: '{}' });
+          const queued = Number(out.queued || 0);
+          notify(queued ? '已加入 ' + queued + ' 个拟合任务，窗口期内执行' : '没有新的重复记录需要拟合');
+          await loadTextbookFits();
+        } finally {
+          textbookFitScanning.value = false;
+        }
+      });
+      const retryTextbookFit = (row) => call(async () => {
+        const item = rawItem(row);
+        await api('/api/v1/admin/textbook-fits/' + encodeURIComponent(item.id) + '/retry', { method: 'POST' });
+        notify('已重新排队');
+        await loadTextbookFits();
+      });
+      const cancelTextbookFit = (row) => call(async () => {
+        const item = rawItem(row);
+        await api('/api/v1/admin/textbook-fits/' + encodeURIComponent(item.id) + '/cancel', { method: 'POST' });
+        notify('已取消');
+        await loadTextbookFits();
+      });
+      const openTextbookFitPrompts = (row) => call(async () => {
+        const item = rawItem(row);
+        const out = await api('/api/v1/admin/textbook-fits/' + encodeURIComponent(item.id));
+        let text = out.prompts || '';
+        let calls = [];
+        try {
+          calls = JSON.parse(text);
+          text = JSON.stringify(calls, null, 2);
+        } catch (_) {}
+        aiPromptCalls.value = Array.isArray(calls) ? calls : [];
+        aiPromptText.value = text;
+        aiPromptTitle.value = '教材拟合 · ' + (item.scope || '');
+        aiPromptTab.value = aiPromptCalls.value.length ? '0' : 'json';
+        aiPromptDialog.value = true;
+      });
       const enqueueAIResources = (ids) => call(async () => {
         if (!ids.length) throw new Error('没有可解析的 PDF 试卷');
         const payload = { resource_ids: ids };
@@ -2074,7 +2135,7 @@ import { template } from './template.js';
           else if (view.value === 'risk') risks.value = (await api('/api/v1/admin/risk-events?limit=100')).items || [];
           else if (view.value === 'error-reports') await loadErrorReports();
           else if (view.value === 'library') await loadLibrary();
-          else if (view.value === 'textbooks') await Promise.all([canRead('textbook-submissions') && loadTextbookSubmissions(), canRead('textbooks') && loadTextbooks(), canRead('textbooks') && loadArchivedTextbooks()]);
+          else if (view.value === 'textbooks') await Promise.all([canRead('textbook-submissions') && loadTextbookSubmissions(), canRead('textbooks') && loadTextbooks(), canRead('textbooks') && loadArchivedTextbooks(), canRead('textbooks') && loadTextbookFits()]);
           else if (view.value === 'resources') await Promise.all([canRead('resource-submissions') && loadResourceSubmissions(), canRead('resources') && loadCourses(), canRead('resources') && loadArchivedResources(), canRead('resources') && loadAITasks()]);
           else if (view.value === 'courses') await loadCourses();
           else if (view.value === 'share-codes') await loadShareCodes();
@@ -2450,6 +2511,7 @@ import { template } from './template.js';
         textbookSubmissions, textbookSubmissionTotal, resourceSubmissions, resourceSubmissionTotal, submissionHeaders, loadTextbookSubmissions, loadResourceSubmissions, rejectSubmission, submissionFilesDialog, submissionFilesKind, submissionFilesItem, submissionFileRows, openSubmissionFiles, downloadSubmissionFile, deleteSubmissionFile,
         resourceDialog, resourceCourse, courseResources, contributorDialog, contributorKind, contributorId, contributorName, contributorStudentID, resourceFiles, uploading, uploadProgress, manualFileInput, manualTarget, manualUploading, aiDoneIcon, aiDoneColor, aiSolvableLabel, aiSolvableColor, analysisProgressLabel, analysisProgressColor, resourceHeaders, courseResourceHeaders, archivedResources, archivedResourceTotal, archivedResourceHeaders, loadArchivedResources, setResourceArchived,
         aiTasks, aiTotal, aiSearch, aiHeaders, aiStatusLabel, aiElapsedLabel, aiActionLabel, aiIsLatestTask, aiIsLatestOutput, aiPromptDialog, aiPromptText, aiPromptTitle, aiPromptCalls, aiPromptActiveCall, aiPromptTab, promptViewEl, renderAIPrompts, loadAITasks, enqueueAIItem, reanalyzeAITask, retryAITask, cancelAITask, downloadAITask, openAIPrompts,
+        textbookFits, textbookFitTotal, textbookFitSearch, textbookFitPage, textbookFitSortBy, textbookFitScanning, textbookFitHeaders, textbookFitStatusLabel, textbookFitStatusColor, loadTextbookFits, scanTextbookFits, retryTextbookFit, cancelTextbookFit, openTextbookFitPrompts, sortTextbookFits,
         pdfCanvasEl, pdfFile, pdfPage, pdfPageCount, coverPreviewUrl, existingCoverUrl,
         courses, courseTotal, coursePage, courseItemsPerPage, courseSearch, courseSortBy, courseDialog, courseEditingId, courseForm, courseHeaders,
         shareCodeHeaders,

@@ -46,6 +46,9 @@ const (
 	SettingAIAnalysisSystem         = "CONTROL_AI_PROMPT_MERGED_ANALYSIS_SYSTEM"
 	SettingAIPrecheckInstruction    = "CONTROL_AI_PROMPT_PRECHECK"
 	SettingAIAnalysisInstruction    = "CONTROL_AI_PROMPT_ANALYSIS_INSTRUCTION"
+	SettingAIFitEnabled             = "CONTROL_AI_FIT_ENABLED"
+	SettingAIFitSystem              = "CONTROL_AI_PROMPT_FIT_SYSTEM"
+	SettingAIFitInstruction         = "CONTROL_AI_PROMPT_FIT_INSTRUCTION"
 
 	// Ingest switches: each client-side report can be accepted or ignored
 	// without deploying a new build.
@@ -136,6 +139,10 @@ var SettingSpecs = []SettingSpec{
 	{Key: SettingAIAnalysisSystem, Group: "ai", Label: "解析系统提示词", Kind: SettingKindText, Hint: "留空则用内置合并模板；模型需用 <!-- BASIC --> 和 <!-- MORE --> 分段"},
 	{Key: SettingAIAnalysisInstruction, Group: "ai", Label: "解析指令", Kind: SettingKindText, Hint: "占位符依次为：试卷标题、总页数（%s %d）"},
 
+	{Key: SettingAIFitEnabled, Group: "ai", Label: "自动拟合教材", Kind: SettingKindBool, Hint: "窗口期内让 AI 把同名教材里重复的记录合并成一条（不影响解析）"},
+	{Key: SettingAIFitSystem, Group: "ai", Label: "拟合系统提示词", Kind: SettingKindText, Hint: "留空则用内置模板；模型需只输出 JSON"},
+	{Key: SettingAIFitInstruction, Group: "ai", Label: "拟合指令", Kind: SettingKindText, Hint: "占位符 %s 为教材记录列表（JSON）"},
+
 	{Key: SettingAcceptCourses, Group: "ingest", Label: "接收课程上报", Kind: SettingKindBool, Hint: "关闭后 App 上报的课程不再新增或改名"},
 	{Key: SettingAcceptTextbooks, Group: "ingest", Label: "接收书单上报", Kind: SettingKindBool, Hint: "关闭后 App 上报的教材名称不再写入书单"},
 	{Key: SettingAcceptSubmissions, Group: "ingest", Label: "接收资源上传", Kind: SettingKindBool, Hint: "关闭后 App 无法创建上传票据（审核区不再有新提交）"},
@@ -202,6 +209,9 @@ func RuntimeValues(cfg Config) map[string]string {
 		SettingAIAnalysisSystem:         cfg.AIAnalysisSystem,
 		SettingAIPrecheckInstruction:    cfg.AIPrecheckInstruction,
 		SettingAIAnalysisInstruction:    cfg.AIAnalysisInstruction,
+		SettingAIFitEnabled:             strconv.FormatBool(cfg.AIFitEnabled),
+		SettingAIFitSystem:              cfg.AIFitSystem,
+		SettingAIFitInstruction:         cfg.AIFitInstruction,
 		SettingAcceptCourses:            strconv.FormatBool(cfg.IngestCourses.Enabled()),
 		SettingAcceptTextbooks:          strconv.FormatBool(cfg.IngestTextbooks.Enabled()),
 		SettingAcceptSubmissions:        strconv.FormatBool(cfg.IngestSubmissions.Enabled()),
@@ -290,6 +300,8 @@ func ApplyRuntime(cfg *Config, values map[string]string) error {
 		SettingAIAnalysisSystem:      &cfg.AIAnalysisSystem,
 		SettingAIPrecheckInstruction: &cfg.AIPrecheckInstruction,
 		SettingAIAnalysisInstruction: &cfg.AIAnalysisInstruction,
+		SettingAIFitSystem:           &cfg.AIFitSystem,
+		SettingAIFitInstruction:      &cfg.AIFitInstruction,
 		SettingCOSRegion:             &cfg.COSRegion,
 		SettingCOSBucket:             &cfg.COSBucket,
 		SettingCOSSecretID:           &cfg.COSSecretID,
@@ -330,6 +342,13 @@ func ApplyRuntime(cfg *Config, values map[string]string) error {
 	if err := parseInt(SettingAIImageMaxEdge, 320, 4096, &cfg.AIImageMaxEdge); err != nil {
 		return err
 	}
+	if raw, ok := get(SettingAIFitEnabled); ok {
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			return fmt.Errorf("%s 需要是 true 或 false", SettingAIFitEnabled)
+		}
+		cfg.AIFitEnabled = value
+	}
 	// Blank prompts fall back to the built-in templates.
 	for _, item := range []struct {
 		value    *string
@@ -339,6 +358,8 @@ func ApplyRuntime(cfg *Config, values map[string]string) error {
 		{&cfg.AIAnalysisSystem, ai.DefaultAnalysisSystem},
 		{&cfg.AIPrecheckInstruction, ai.DefaultPrecheckInstruction},
 		{&cfg.AIAnalysisInstruction, ai.DefaultAnalysisInstruction},
+		{&cfg.AIFitSystem, ai.DefaultFitSystem},
+		{&cfg.AIFitInstruction, ai.DefaultFitInstruction},
 	} {
 		if strings.TrimSpace(*item.value) == "" {
 			*item.value = item.fallback

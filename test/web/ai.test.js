@@ -55,6 +55,18 @@ describe('ai analysis helpers', () => {
     expect(h.vm.analysisProgressColor({ analyzable_count: 4, all_analyzed: false })).toBe('warning');
   });
 
+  it('labels textbook fit task state', async () => {
+    h = await consoleHarness({ respond: answer });
+    await settle();
+    expect(h.vm.textbookFitStatusLabel('queued')).toBe('排队中');
+    expect(h.vm.textbookFitStatusLabel('running')).toBe('拟合中');
+    expect(h.vm.textbookFitStatusLabel('succeeded')).toBe('已完成');
+    expect(h.vm.textbookFitStatusLabel('failed')).toBe('失败');
+    expect(h.vm.textbookFitStatusLabel('cancelled')).toBe('取消');
+    expect(h.vm.textbookFitStatusColor('succeeded')).toBe('success');
+    expect(h.vm.textbookFitStatusColor('failed')).toBe('error');
+  });
+
   it('picks the newest task per resource and derives the batch action label', async () => {
     h = await consoleHarness({ respond: answer });
     await settle();
