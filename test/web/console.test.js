@@ -48,6 +48,22 @@ describe('console authentication and permissions', () => {
     expect(h.vm.logged).toBe(false);
   });
 
+  it('hides the action column for modules without write access', async () => {
+    const readOnly = 'library=r,risk=r,courses=r,error-reports=r';
+    h = await consoleHarness({ permissions: readOnly, respond: ({ url }) => ({ body: url.endsWith('/me') ? { permissions: readOnly } : {} }) });
+    for (const name of ['bankHeaders', 'cdkHeaders', 'riskHeaders', 'courseHeaders', 'errorReportHeaders']) {
+      expect(h.vm[name].some(header => header.key === 'actions')).toBe(false);
+    }
+    expect(h.vm.textbookHeaders.some(header => header.key === 'actions')).toBe(true);
+  });
+
+  it('keeps the action column first when the module is writable', async () => {
+    h = await consoleHarness({ respond: answer });
+    for (const name of ['bankHeaders', 'cdkHeaders', 'riskHeaders', 'courseHeaders', 'errorReportHeaders', 'adminHeaders', 'textbookHeaders']) {
+      expect(h.vm[name][0].key).toBe('actions');
+    }
+  });
+
   it('limits navigation and setting writes to independent granted modules', async () => {
     h = await consoleHarness({ permissions: 'school-calendar=r,settings-ai=rw', respond: ({url}) => ({ body: url.endsWith('/me') ? { permissions: 'school-calendar=r,settings-ai=rw' } : {} }) });
     expect(h.vm.canRead('school-calendar')).toBe(true);
@@ -119,6 +135,19 @@ describe('content and account operations', () => {
     expect(h.vm.pagedSlice([1, 2, 3], 99, 2)).toEqual([3]);
     expect(h.vm.pagedSlice(null, -1)).toEqual([]);
     expect(h.vm.pagedSlice([1], 0, 0)).toEqual([1]);
+  });
+
+  it('sorts locally paged tables over the whole list before paging', async () => {
+    h = await consoleHarness({ respond: answer });
+    const rows = [3, 1, 2, 5, 4].map(n => ({ id: n, name: 'n' + n }));
+    expect(h.vm.sortedRows(rows, [{ key: 'id', order: 'asc' }]).map(row => row.id)).toEqual([1, 2, 3, 4, 5]);
+    expect(h.vm.pagedSlice(h.vm.sortedRows(rows, [{ key: 'id', order: 'desc' }]), 2, 2).map(row => row.id)).toEqual([3, 2]);
+    h.clearRequests();
+    h.vm.auditPage = 4;
+    h.vm.sortAudit([{ key: 'created_at', order: 'desc' }]);
+    expect(h.vm.auditPage).toBe(1);
+    expect(h.vm.auditSortBy).toEqual([{ key: 'created_at', order: 'desc' }]);
+    expect(h.requests.length).toBe(0);
   });
 
   it('validates bank JSON, saves current course arrays and preserves edit IDs only in URLs', async () => {

@@ -132,3 +132,50 @@ func TestTextbookMultipleCourses(t *testing.T) {
 		t.Fatalf("associations after delete = %d, err = %v", associations, err)
 	}
 }
+
+func TestListTextbooksSortsByUploadState(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "control.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	if err := store.InitSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := store.UploadTextbooks(ctx, []TextbookInput{
+		{Name: "甲", CourseCodes: []string{"C1"}},
+		{Name: "乙", CourseCodes: []string{"C1"}},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	list, err := store.ListTextbooks(ctx, 10, 0, "", "name", "asc", false)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list = %#v, err = %v", list, err)
+	}
+	var uploadedID string
+	for _, item := range list {
+		if item.Name == "甲" {
+			uploadedID = item.ID
+		}
+	}
+	if uploadedID == "" {
+		t.Fatalf("uploaded textbook missing from %#v", list)
+	}
+	if err := store.SetTextbookPdfKey(ctx, uploadedID, "published/books/a.pdf", now); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		order string
+		want  string
+	}{{"desc", "甲"}, {"asc", "乙"}} {
+		sorted, err := store.ListTextbooks(ctx, 10, 0, "", "has_pdf", tc.order, false)
+		if err != nil || len(sorted) != 2 {
+			t.Fatalf("order %s: %#v, err = %v", tc.order, sorted, err)
+		}
+		if sorted[0].Name != tc.want {
+			t.Fatalf("order %s: first = %q, want %q", tc.order, sorted[0].Name, tc.want)
+		}
+	}
+}

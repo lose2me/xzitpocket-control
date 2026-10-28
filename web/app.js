@@ -16,6 +16,22 @@ import { template } from './template.js';
     const start = (current - 1) * size;
     return list.slice(start, start + size);
   };
+  // 本地分页的表格必须整表排序后再切片：Vuetify 只排它收到的 items，
+  // 直接传 pagedSlice(...) 会让排序只作用于当前页。
+  const compareCells = (left, right) => {
+    if (left == null && right == null) return 0;
+    if (left == null) return -1;
+    if (right == null) return 1;
+    if (typeof left === 'number' && typeof right === 'number') return left - right;
+    return String(left).localeCompare(String(right), 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
+  };
+  const sortedRows = (items, sortBy) => {
+    const item = Array.isArray(sortBy) ? sortBy[0] : null;
+    const list = [...(items || [])];
+    if (!item || !item.key) return list;
+    const direction = item.order === 'desc' ? -1 : 1;
+    return list.sort((a, b) => compareCells(a ? a[item.key] : null, b ? b[item.key] : null) * direction);
+  };
 
   // 统一表格页脚：左侧条数，右侧 Vuetify 官方分页控件。
   const TableFooter = {
@@ -360,6 +376,27 @@ import { template } from './template.js';
       const textbookSubmissionPage = ref(1);
       const resourceSubmissionPage = ref(1);
       const aiPage = ref(1);
+      // 本地分页表格的排序状态：先按整表排序，再切片显示。
+      const riskSortBy = ref([]);
+      const auditSortBy = ref([]);
+      const aiSortBy = ref([]);
+      const textbookSubmissionSortBy = ref([]);
+      const resourceSubmissionSortBy = ref([]);
+      const archivedBankSortBy = ref([]);
+      const archivedTextbookSortBy = ref([]);
+      const archivedResourceSortBy = ref([]);
+      const setLocalSort = (sortRef, pageRef) => (sortBy) => {
+        sortRef.value = Array.isArray(sortBy) ? sortBy : [];
+        pageRef.value = 1;
+      };
+      const sortRisks = setLocalSort(riskSortBy, riskPage);
+      const sortAudit = setLocalSort(auditSortBy, auditPage);
+      const sortAITasks = setLocalSort(aiSortBy, aiPage);
+      const sortTextbookSubmissions = setLocalSort(textbookSubmissionSortBy, textbookSubmissionPage);
+      const sortResourceSubmissions = setLocalSort(resourceSubmissionSortBy, resourceSubmissionPage);
+      const sortArchivedBanks = setLocalSort(archivedBankSortBy, archivedBankPage);
+      const sortArchivedTextbooks = setLocalSort(archivedTextbookSortBy, archivedTextbookPage);
+      const sortArchivedResources = setLocalSort(archivedResourceSortBy, archivedResourcePage);
       const errorReportSortBy = ref([]);
       const banks = ref([]);
       const bankTotal = ref(0);
@@ -479,11 +516,11 @@ import { template } from './template.js';
       const shareCodeDetail = ref({});
       const shareCodeDetailDialog = ref(false);
       const shareCodeHeaders = [
+        { title: '操作', key: 'actions', sortable: false },
         { title: '分享码', key: 'code' },
         { title: '类型', key: 'type' },
         { title: '创建时间', key: 'created_at' },
-        { title: '学号', key: 'student_id' },
-        { title: '操作', key: 'actions', sortable: false },
+        { title: '学号', key: 'student_id' }
       ];
       const userSearch = ref('');
       const userEmptyField = ref('');
@@ -574,6 +611,8 @@ import { template } from './template.js';
       };
       const canRead = (module) => canAccess(module, false);
       const canWrite = (module) => canAccess(module, true);
+      // 操作列只在有写权限时出现：无写权限的模块整列隐藏，避免表格首列全是空白。
+      const withActions = (headers, allowed) => (allowed ? headers : headers.filter((header) => header.key !== 'actions'));
       const pageModules = {
         textbooks: ['textbooks', 'textbook-submissions'],
         resources: ['resources', 'resource-submissions'],
@@ -618,13 +657,13 @@ import { template } from './template.js';
         { title: '只读', value: 'r' },
         { title: '读写', value: 'rw' }
       ];
-      const adminHeaders = [
+      const adminHeaders = computed(() => withActions([
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '12%' },
         { title: '密钥', key: 'key', sortable: false, width: '25%' },
         { title: '模块权限', key: 'permissions', sortable: false, width: '35%' },
         { title: '创建时间', key: 'created_at', sortable: false, width: '13%' },
-        { title: '最近登录', key: 'last_login_at', sortable: false, width: '15%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '12%' }
-      ];
+        { title: '最近登录', key: 'last_login_at', sortable: false, width: '15%' }
+      ], canWrite('admins')));
       watch(mdAndUp, (desktop) => { if (!desktop) drawer.value = false; }, { immediate: true });
 
       // 总览显示比例（百分比，100=原始值，200=2 倍）。由后端保存在 data/.env。
@@ -699,80 +738,96 @@ import { template } from './template.js';
         ];
       });
       const userHeaders = [
-        { title: '序号', key: 'seq', width: '8%' }, { title: '学院', key: 'college_name', width: '19%' }, { title: '班级', key: 'class_name', width: '18%' },
-        { title: '显示名', key: 'display_name', width: '17%' }, { title: '版本号', key: 'app_version', width: '11%' }, { title: '状态', key: 'status', width: '11%' },
-        { title: '设备数', key: 'device_count', align: 'center', width: '10%' }, { title: '最近连接', key: 'last_login_at', width: '15%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '15%' }
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '15%' },
+        { title: '序号', key: 'seq', width: '8%' },
+        { title: '学院', key: 'college_name', width: '19%' },
+        { title: '班级', key: 'class_name', width: '18%' },
+        { title: '显示名', key: 'display_name', width: '17%' },
+        { title: '版本号', key: 'app_version', width: '11%' },
+        { title: '状态', key: 'status', width: '11%' },
+        { title: '设备数', key: 'device_count', align: 'center', width: '10%' },
+        { title: '最近连接', key: 'last_login_at', width: '15%' }
       ];
       const deviceHeaders = [
         { title: '设备码', key: 'device_serial', width: '20%' }, { title: '平台', key: 'platform', width: '14%' },
         { title: '版本', key: 'app_version', width: '14%' }, { title: '安装标识', key: 'installation_id', width: '24%' },
         { title: '最近活动', key: 'last_seen_at', width: '18%' }, { title: '状态', key: 'status', width: '10%' }
       ];
-      const riskHeaders = [
-        { title: '类型', key: 'type', width: '16%' }, { title: '班级', key: 'class_name', width: '18%' },
-        { title: '显示名', key: 'display_name', width: '16%' }, { title: '版本号', key: 'app_version', width: '12%' },
-        { title: '次数', key: 'observed_count', align: 'center', width: '10%' }, { title: '时间', key: 'created_at', width: '14%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '10%' }
-      ];
+      const riskHeaders = computed(() => withActions([
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '10%' },
+        { title: '类型', key: 'type', width: '16%' },
+        { title: '班级', key: 'class_name', width: '18%' },
+        { title: '显示名', key: 'display_name', width: '16%' },
+        { title: '版本号', key: 'app_version', width: '12%' },
+        { title: '次数', key: 'observed_count', align: 'center', width: '10%' },
+        { title: '时间', key: 'created_at', width: '14%' }
+      ], canWrite('risk')));
       const auditHeaders = [
         { title: '时间', key: 'created_at', width: '18%' }, { title: '动作', key: 'action', width: '18%' },
         { title: '操作者', key: 'actor_id', width: '16%' }, { title: '目标', key: 'target_text', width: '22%' },
-        { title: '详情', key: 'detail', width: '26%' }
+        { title: '详情', key: 'detail', sortable: false, width: '26%' }
       ];
-      const errorReportHeaders = [
+      const errorReportHeaders = computed(() => withActions([
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '15%' },
         { title: '时间', key: 'occurred_at', width: '15%' },
         { title: '学号', key: 'student_id', width: '13%' },
         { title: '标题', key: 'title', width: '17%' },
         { title: '错误摘要', key: 'message', width: '22%' },
         { title: '版本', key: 'app_version', width: '9%' },
-        { title: '平台', key: 'platform', width: '9%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '15%' },
-      ];
+        { title: '平台', key: 'platform', width: '9%' }
+      ], canWrite('error-reports')));
       const userDeviceHeaders = [
         { title: '设备码', key: 'device_serial', width: '52%' }, { title: '平台', key: 'platform', width: '18%' },
         { title: '最近活动', key: 'last_seen_at', width: '30%' }
       ];
-      const bankHeaders = [
-        { title: '题库 ID', key: 'id', width: '14%' }, { title: '名称', key: 'name', width: '17%' },
+      const bankHeaders = computed(() => withActions([
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '25%' },
+        { title: '题库 ID', key: 'id', width: '14%' },
+        { title: '名称', key: 'name', width: '17%' },
         { title: '关联课程', key: 'courseCode', sortable: true, width: '11%' },
-        { title: '题目数', key: 'question_count', align: 'center', width: '8%' }, { title: '状态', key: 'status', width: '8%' },
-        { title: 'CDK 解锁', key: 'requiresCDK', align: 'center', width: '9%' }, { title: '更新时间', key: 'updated_at', width: '8%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '25%' }
-      ];
-      const cdkHeaders = [
+        { title: '题目数', key: 'question_count', align: 'center', width: '8%' },
+        { title: '状态', key: 'status', width: '8%' },
+        { title: 'CDK 解锁', key: 'requiresCDK', align: 'center', width: '9%' },
+        { title: '更新时间', key: 'updated_at', width: '8%' }
+      ], canWrite('library')));
+      const cdkHeaders = computed(() => withActions([
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '11%' },
         { title: 'CDK ID', key: 'id', width: '20%' },
         { title: '题库', key: 'question_bank_id', width: '14%' },
-        { title: '状态', key: 'status', width: '13%' }, { title: '绑定学号', key: 'bound_student_id', width: '16%' },
-        { title: '创建时间', key: 'created_at', width: '13%' }, { title: '使用时间', key: 'used_at', width: '13%' }, { title: '操作', key: 'actions', sortable: false, align: 'center', width: '11%' }
-      ];
+        { title: '状态', key: 'status', width: '13%' },
+        { title: '绑定学号', key: 'bound_student_id', width: '16%' },
+        { title: '创建时间', key: 'created_at', width: '13%' },
+        { title: '使用时间', key: 'used_at', width: '13%' }
+      ], canWrite('library')));
       const textbookHeaders = [
-        { title: '教材名称', key: 'name', sortable: true, width: '20%' },
-        { title: '标签', key: 'tags', width: '14%' },
-        { title: '关联课程', key: 'course_code', sortable: true, width: '13%' },
-        { title: '贡献者学号', key: 'contributor_student_id', width: '14%' },
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '21%' },
+        { title: '教材名称', key: 'name', sortable: true, width: '17%' },
+        { title: '标签', key: 'tags', width: '12%' },
+        { title: '关联课程', key: 'course_code', sortable: true, width: '12%' },
+        { title: '是否已上传', key: 'has_pdf', sortable: true, align: 'center', width: '9%' },
+        { title: '贡献者学号', key: 'contributor_student_id', width: '12%' },
         { title: '下载量', key: 'download_count', sortable: true, align: 'center', width: '8%' },
-        { title: '更新时间', key: 'updated_at', width: '10%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '21%' }
+        { title: '更新时间', key: 'updated_at', width: '9%' }
       ];
       const submissionHeaders = [
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '8%' },
         { title: '备注', key: 'note', width: '24%' },
-        { title: '文件', key: 'file_count', align: 'center', width: '8%' },
+        { title: '文件', key: 'file_count', sortable: false, align: 'center', width: '8%' },
         { title: '学号', key: 'student_id', width: '14%' },
         { title: '关联课程', key: 'course_code', width: '13%' },
         { title: '提交人', key: 'submitted_by_name', width: '13%' },
         { title: '大小', key: 'size_bytes', align: 'center', width: '8%' },
-        { title: '提交时间', key: 'created_at', width: '12%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '8%' }
+        { title: '提交时间', key: 'created_at', width: '12%' }
       ];
       const resourceHeaders = [
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '26%' },
         { title: '课程编号', key: 'code', sortable: true, width: '19%' },
         { title: '课程名称', key: 'name', sortable: true, width: '31%' },
         { title: '试卷数', key: 'resource_count', align: 'center', width: '10%' },
-        { title: '解析状态', key: 'all_analyzed', align: 'center', width: '14%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '26%' }
+        { title: '解析状态', key: 'all_analyzed', align: 'center', width: '14%' }
       ];
       const courseResourceHeaders = [
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '19%' },
         { title: '文件名', key: 'name', width: '18%' },
         { title: '可解析', key: 'ai_solvable', align: 'center', width: '8%' },
         { title: '精简版', key: 'has_basic_ai', align: 'center', width: '8%' },
@@ -780,10 +835,10 @@ import { template } from './template.js';
         { title: '原版', key: 'has_manual_ai', align: 'center', width: '7%' },
         { title: '贡献者学号', key: 'contributor_student_id', width: '12%' },
         { title: '下载量', key: 'download_count', align: 'center', width: '7%' },
-        { title: '上传时间', key: 'created_at', width: '12%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '19%' }
+        { title: '上传时间', key: 'created_at', width: '12%' }
       ];
       const archivedResourceHeaders = [
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '20%' },
         { title: '文件名', key: 'name', width: '16%' },
         { title: '课程', key: 'course_code', width: '8%' },
         { title: '可解析', key: 'ai_solvable', align: 'center', width: '7%' },
@@ -792,23 +847,22 @@ import { template } from './template.js';
         { title: '原版', key: 'has_manual_ai', align: 'center', width: '6%' },
         { title: '贡献者学号', key: 'contributor_student_id', width: '11%' },
         { title: '下载量', key: 'download_count', align: 'center', width: '6%' },
-        { title: '上传时间', key: 'created_at', width: '11%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '20%' }
+        { title: '上传时间', key: 'created_at', width: '11%' }
       ];
       const archivedTextbookHeaders = [
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '27%' },
         { title: '教材名称', key: 'name', width: '25%' },
         { title: '关联课程', key: 'course_code', width: '14%' },
         { title: '贡献者学号', key: 'contributor_student_id', width: '14%' },
-        { title: '下载量', key: 'download_count', align: 'center', width: '8%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '27%' }
+        { title: '下载量', key: 'download_count', align: 'center', width: '8%' }
       ];
       const aiHeaders = [
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '28%' },
         { title: '试卷', key: 'resource_name', width: '20%' },
         { title: '课程号', key: 'course_code', width: '9%' },
         { title: '状态', key: 'status', align: 'center', width: '8%' },
-        { title: '耗时', key: 'elapsed', align: 'center', width: '8%' },
-        { title: '更新时间', key: 'updated_at', width: '14%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '28%' }
+        { title: '耗时', key: 'elapsed', sortable: false, align: 'center', width: '8%' },
+        { title: '更新时间', key: 'updated_at', width: '14%' }
       ];
       const aiDoneIcon = (done) => done ? 'mdi-check-circle' : 'mdi-minus-circle-outline';
       const aiDoneColor = (done) => done ? 'success' : 'grey';
@@ -857,20 +911,20 @@ import { template } from './template.js';
         return 'AI解析';
       };
       const archivedBankHeaders = [
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '24%' },
         { title: '题库 ID', key: 'id', width: '15%' },
         { title: '名称', key: 'name', width: '23%' },
         { title: '关联课程', key: 'courseCode', width: '16%' },
         { title: '题目数', key: 'question_count', align: 'center', width: '8%' },
-        { title: '状态', key: 'status', width: '9%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '24%' }
+        { title: '状态', key: 'status', width: '9%' }
       ];
-      const courseHeaders = [
+      const courseHeaders = computed(() => withActions([
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '6%' },
         { title: '课程编号', key: 'code', sortable: true, width: '20%' },
         { title: '课程名称', key: 'name', sortable: true, width: '30%' },
         { title: '关联书籍', key: 'books_text', width: '33%' },
-        { title: '更新时间', key: 'updated_at', width: '11%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '6%' }
-      ];
+        { title: '更新时间', key: 'updated_at', width: '11%' }
+      ], canWrite('courses')));
       const riskOptions = [{ title: '全部', value: '' }, { title: '未查看', value: 'false' }, { title: '已查看', value: 'true' }];
       const bankStatusOptions = [{ title: '启用', value: 'active' }, { title: '停用', value: 'disabled' }];
       const questionTypeOptions = ['单选题', '多选题', '判断题', '填空题'];
@@ -2375,6 +2429,8 @@ import { template } from './template.js';
         shareCodeHeaders,
         selectedUser, userDialog, loginForm, userStatus, snackbar, overviewDialog, overviewScaleInput, scaleOverviewValue, applyOverviewScale, resetOverviewScale, chartEl, platformChartEl, collegeChartEl, eventChartEl, featureChartEl, cdnStats, cdnTab, cdnDomains, cdnDomain, cdnChartEl, cdnCards, cdnPackage, cdnLoading, cdnError, loadCDNStats, formatBytes, formatBitrate, formatPercent, hostStats, hostLoading, hostError, hostChartEl, hostCards, loadHostStats, refreshActiveStats, activePackage, formatBytesIEC, bucketStats, bucketLoading, bucketError, bucketChartEl, bucketCards, activeBucket, activeBucketKey, loadBucketStats, formatStorageMB, nav, visibleNav, title, statCards, adminName, canRead, canWrite, canEditView, settingPermission, canWriteSettingGroup,
         platformRows, versionRows, collegeRows, classRows, eventRows, cdkActivationRows, featureRows, userDetails, userHeaders, deviceHeaders, riskHeaders, auditHeaders, errorReportHeaders, userDeviceHeaders,
+        sortedRows, riskSortBy, auditSortBy, aiSortBy, textbookSubmissionSortBy, resourceSubmissionSortBy, archivedBankSortBy, archivedTextbookSortBy, archivedResourceSortBy,
+        sortRisks, sortAudit, sortAITasks, sortTextbookSubmissions, sortResourceSubmissions, sortArchivedBanks, sortArchivedTextbooks, sortArchivedResources,
         bankHeaders, cdkHeaders, riskOptions, bankStatusOptions, bankNewOptions, bankCDKOptions, questionTypeOptions, bankPageCount, login, logout, switchView, load, loadBanks, loadCDKs, searchCDKs, loadShareCodes, loadRelease, loadReleaseTest, loadSchoolCalendar, openSchoolCalendarRebuild, confirmSchoolCalendarRebuild, loadErrorReports, sortErrorReports, sortBanks, sortCDKs, sortShareCodes, saveRelease, saveReleaseTest, saveSchoolCalendar, loadUsers, searchUsers, filterUsersBy, sortUsers,
         showUser, closeUser, setStatus, disableUser, setRiskDeviceStatus, clearRiskEvents, acknowledge, openNewBank, closeBankEditor, setBankDialog, editBank, saveBank, setBankStatus, removeBank, setBankArchived, openNewCDK, createCDK, copyCDK, setCDKStatus, openShareCodeDialog, createShareCode, deleteShareCode, openShareCodeDetail, setErrorReportStudentIgnored, clearErrorReports, rawItem, valueOrDash, formatDateTime, statusColor, statusLabel, riskTypeLabel, eventTypeLabel, actionLabel, riskStatusColor,
         loadTextbooks, searchTextbooks, sortTextbooks, openNewTextbook, editTextbook, saveTextbook, deleteTextbook, openContributorDialog, saveContributor, onPdfSelected, onPdfPageChange, generateCover, downloadTextbook, setTextbookArchived,

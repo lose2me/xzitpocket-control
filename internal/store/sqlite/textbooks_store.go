@@ -106,6 +106,7 @@ var textbookListSorts = map[string]string{
 	"name":           "t.name",
 	"tags":           "t.tags",
 	"course_code":    "t.course_code",
+	"has_pdf":        "CASE WHEN t.pdf_key <> '' THEN 1 ELSE 0 END",
 	"download_count": "t.download_count",
 	"created_at":     "t.created_at",
 	"updated_at":     "t.updated_at",
