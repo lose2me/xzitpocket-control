@@ -821,8 +821,8 @@ import { template } from './template.js';
       ];
       const resourceHeaders = [
         { title: '操作', key: 'actions', sortable: false, align: 'center', width: '26%' },
-        { title: '课程编号', key: 'code', sortable: true, width: '19%' },
         { title: '课程名称', key: 'name', sortable: true, width: '31%' },
+        { title: '课程编号', key: 'code', sortable: true, width: '19%' },
         { title: '试卷数', key: 'resource_count', align: 'center', width: '10%' },
         { title: '解析状态', key: 'all_analyzed', align: 'center', width: '14%' }
       ];
@@ -920,8 +920,8 @@ import { template } from './template.js';
       ];
       const courseHeaders = computed(() => withActions([
         { title: '操作', key: 'actions', sortable: false, align: 'center', width: '6%' },
-        { title: '课程编号', key: 'code', sortable: true, width: '20%' },
         { title: '课程名称', key: 'name', sortable: true, width: '30%' },
+        { title: '课程编号', key: 'code', sortable: true, width: '20%' },
         { title: '关联书籍', key: 'books_text', width: '33%' },
         { title: '更新时间', key: 'updated_at', width: '11%' }
       ], canWrite('courses')));
@@ -1326,7 +1326,7 @@ import { template } from './template.js';
       });
       const loadCourseOptions = async () => {
         const out = await api('/api/v1/admin/courses?limit=200');
-        courseOptions.value = (out.items || []).map((item) => ({ title: (item.code || '') + ' ' + (item.name || ''), value: item.code || '' }));
+        courseOptions.value = (out.items || []).map((item) => ({ title: [(item.name || '').trim(), (item.code || '').trim()].filter(Boolean).join(' '), value: item.code || '' }));
       };
       const loadTextbooks = async () => {
         const offset = (textbookPage.value - 1) * textbookItemsPerPage.value;
