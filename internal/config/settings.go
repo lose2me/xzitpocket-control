@@ -91,7 +91,7 @@ var SettingGroups = []struct {
 	{"storage", "对象存储"},
 	{"cdn", "CDN"},
 	{"monitoring", "主机监控"},
-	{"ai", "AI 试卷解析"},
+	{"ai", "AI 功能"},
 	{"ingest", "接收开关"},
 }
 
