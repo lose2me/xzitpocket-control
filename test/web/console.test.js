@@ -48,6 +48,22 @@ describe('console authentication and permissions', () => {
     expect(h.vm.logged).toBe(false);
   });
 
+  it('shortens course codes and keeps fitted column widths from shrinking', async () => {
+    h = await consoleHarness({ respond: answer });
+    expect(h.vm.shortCourseCode('43C0D679549D4779E065000000000001')).toBe('43C0D6795…');
+    expect(h.vm.shortCourseCode('3007P0220')).toBe('3007P0220');
+    expect(h.vm.shortCourseCode(null)).toBe('');
+    expect(h.vm.courseCodesText(['3007P0220', '43C0D679549D4779E065000000000001'])).toBe('3007P0220、43C0D6795…');
+    const headers = [{ title: '名称', key: 'name' }, { title: '操作', key: 'actions', sortable: false }];
+    const narrow = h.vm.fitHeaders('probe', headers, [{ name: '甲' }]);
+    const wide = h.vm.fitHeaders('probe', headers, [{ name: '很长很长很长的课程名称' }]);
+    const narrowAgain = h.vm.fitHeaders('probe', headers, [{ name: '甲' }]);
+    expect(wide[0].width).not.toBe(narrow[0].width);
+    expect(narrowAgain[0].width).toBe(wide[0].width);
+    expect(narrow[1].width).toBeUndefined();
+    expect(h.vm.pagedSlice([1], 1).length).toBe(1);
+  });
+
   it('hides the action column for modules without write access', async () => {
     const readOnly = 'library=r,risk=r,courses=r,error-reports=r';
     h = await consoleHarness({ permissions: readOnly, respond: ({ url }) => ({ body: url.endsWith('/me') ? { permissions: readOnly } : {} }) });

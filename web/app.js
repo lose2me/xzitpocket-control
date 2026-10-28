@@ -2388,7 +2388,33 @@ import { template } from './template.js';
         if (value === undefined || value === null || value === '') return '-';
         return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) ? formatDateTime(value) : value;
       };
-      const courseCodesText = (codes) => (Array.isArray(codes) ? codes.filter(Boolean).join('、') : '') || '-';
+      // 课程编号较长（32 位），表格里只展示前 9 位，完整值放 title 里。
+      const shortCourseCode = (code) => {
+        const value = String(code == null ? '' : code).trim();
+        return value.length > 9 ? value.slice(0, 9) + '…' : value;
+      };
+      const courseCodesText = (codes) => (Array.isArray(codes) ? codes.filter(Boolean).map(shortCourseCode).join('、') : '') || '-';
+      // 按整份数据里最长的一行算列宽，并缓存成只增不减：翻页或刷新时表头不会跳动。
+      const fittedWidths = {};
+      const displayWidth = (text) => {
+        let width = 0;
+        for (const char of String(text)) width += /[\x00-\xff]/.test(char) ? 1 : 2;
+        return width;
+      };
+      const fitHeaders = (key, headers, rows) => {
+        const cache = fittedWidths[key] || (fittedWidths[key] = {});
+        return (headers || []).map((header) => {
+          if (header.key === 'actions') return header;
+          let longest = displayWidth(header.title || '');
+          for (const row of rows || []) {
+            const value = row ? row[header.key] : '';
+            if (value != null && value !== '') longest = Math.max(longest, displayWidth(value));
+          }
+          const width = Math.min(Math.max(longest * 8 + 40, 96), 360);
+          cache[header.key] = Math.max(cache[header.key] || 0, width);
+          return Object.assign({}, header, { width: cache[header.key] + 'px' });
+        });
+      };
       const statusColor = (status) => ({ active: 'success', disabled: 'warning', used: 'info' }[status] || 'secondary');
       const statusLabel = (status) => ({ active: '启用', disabled: '禁用', used: '已兑换' }[status] || valueOrDash(status));
       const riskTypeLabel = (type) => ({ login_attempt_burst: '短时间登录过多', account_device_burst: '账号设备过多' }[type] || valueOrDash(type));
@@ -2436,6 +2462,7 @@ import { template } from './template.js';
         loadTextbooks, searchTextbooks, sortTextbooks, openNewTextbook, editTextbook, saveTextbook, deleteTextbook, openContributorDialog, saveContributor, onPdfSelected, onPdfPageChange, generateCover, downloadTextbook, setTextbookArchived,
         openResourceDialog, loadCourseResources, onResourceDrop, uploadResources, openManualUpload, onManualFileSelected, deleteResource, downloadResource, onTextbookDrop,
         loadCourses, searchCourses, sortCourses, openNewCourse, editCourse, saveCourse, deleteCourse, booksLabel,
+        shortCourseCode, fitHeaders,
         admins, adminDialog, adminEditingId, adminForm, adminPermsForm, adminPageOptions, adminPermOptions, adminHeaders, loadAdmins, openNewAdmin, editAdmin, saveAdmin, deleteAdmin, adminPermSummary, randomAdminKey
       };
     },
