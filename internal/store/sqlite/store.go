@@ -64,8 +64,35 @@ func (s *Store) InitSchema(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, embeddedSchema); err != nil {
 		return fmt.Errorf("initialize schema: %w", err)
 	}
+	if err := dropLegacyColumns(ctx, tx); err != nil {
+		return err
+	}
 	if err := initResourceRevisionTriggers(ctx, tx); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// dropLegacyColumns removes columns that older schemas created but the current
+// statements no longer write. CREATE TABLE IF NOT EXISTS leaves them behind,
+// and a leftover NOT NULL column without a default makes every insert fail.
+func dropLegacyColumns(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `SELECT name FROM pragma_table_info('share_codes') WHERE name = 'expires_at'`)
+	if err != nil {
+		return err
+	}
+	legacy := rows.Next()
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if !legacy {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `DROP INDEX IF EXISTS idx_share_codes_expires`); err != nil {
+		return fmt.Errorf("drop legacy share code index: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE share_codes DROP COLUMN expires_at`); err != nil {
+		return fmt.Errorf("drop legacy share code expiry: %w", err)
+	}
+	return nil
 }
