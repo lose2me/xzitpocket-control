@@ -95,11 +95,14 @@ func TestCourseFittingGroupsSameCourse(t *testing.T) {
 	if again, err := a.scanCourseFits(ctx, "test", false); err != nil || again != 0 {
 		t.Fatalf("a second scan must not re-queue: %d err=%v", again, err)
 	}
-	task, ok, err := store.ClaimNextCourseFitTask(ctx)
-	if err != nil || !ok {
-		t.Fatalf("claim: ok=%v err=%v", ok, err)
+	if processed := a.runCourseFitQueue(ctx); processed != 1 {
+		t.Fatalf("queue drain processed %d tasks", processed)
 	}
-	a.runCourseFitTask(ctx, task)
+	tasks, total, err := store.ListCourseFitTasks(ctx, 10, 0, "")
+	if err != nil || total != 1 {
+		t.Fatalf("tasks = %#v total=%d err=%v", tasks, total, err)
+	}
+	task := tasks[0]
 	final, err := store.GetCourseFitTask(ctx, task.ID)
 	if err != nil {
 		t.Fatal(err)

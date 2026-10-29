@@ -69,7 +69,10 @@ type App struct {
 	aiState    atomic.Pointer[aiRuntime]
 	aiCancelMu sync.Mutex
 	aiCancel   map[string]context.CancelFunc
-	aiWake     chan struct{}
+	// courseFitRunning guards the one-shot course fitting run outside the AI
+	// window.
+	courseFitRunning atomic.Bool
+	aiWake           chan struct{}
 }
 
 // cfg returns the current configuration snapshot. Callers must not keep the

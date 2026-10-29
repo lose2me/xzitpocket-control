@@ -482,3 +482,54 @@ func codeChunks(codes []string, size int) [][]string {
 	}
 	return chunks
 }
+
+// RunCourseFitsNow processes the queued course fitting runs once, outside the
+// AI window. It returns the number of queued runs and works in the background
+// so the console request is not held open for the whole batch.
+func (a *App) RunCourseFitsNow(ctx context.Context, actor string) (int, error) {
+	if a.ai().model == nil {
+		return 0, Err("ai_disabled", "AI 未启用", http.StatusServiceUnavailable)
+	}
+	if !a.courseFitRunning.CompareAndSwap(false, true) {
+		return 0, Err("course_fit_running", "课程拟合正在执行", http.StatusConflict)
+	}
+	queued, err := a.Store.CountQueuedCourseFitTasks(ctx)
+	if err != nil {
+		a.courseFitRunning.Store(false)
+		return 0, err
+	}
+	if queued == 0 {
+		a.courseFitRunning.Store(false)
+		return 0, nil
+	}
+	go func() {
+		defer a.courseFitRunning.Store(false)
+		runCtx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
+		processed := a.runCourseFitQueue(runCtx)
+		a.Logger.Info("course fit exception run finished", "processed", processed)
+		_ = a.Store.AddAudit(runCtx, actor, "course_fit_run", "course_fit_task", "",
+			fmt.Sprintf(`{"processed":%d}`, processed), time.Now().UTC())
+	}()
+	return queued, nil
+}
+
+// runCourseFitQueue drains the queued runs and returns how many were handled.
+func (a *App) runCourseFitQueue(ctx context.Context) int {
+	processed := 0
+	for {
+		if ctx.Err() != nil {
+			return processed
+		}
+		task, ok, err := a.Store.ClaimNextCourseFitTask(ctx)
+		if err != nil {
+			a.Logger.Error("claim course fit task", "error", err)
+			return processed
+		}
+		if !ok {
+			return processed
+		}
+		a.runCourseFitTask(ctx, task)
+		processed++
+	}
+}

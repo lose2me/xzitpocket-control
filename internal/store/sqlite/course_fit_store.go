@@ -252,3 +252,10 @@ func (s *Store) ResetRunningCourseFitTasks(ctx context.Context) (int64, error) {
 	}
 	return res.RowsAffected()
 }
+
+// CountQueuedCourseFitTasks reports how many runs are waiting.
+func (s *Store) CountQueuedCourseFitTasks(ctx context.Context) (int, error) {
+	var count int
+	err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM course_fit_tasks WHERE status = 'queued'").Scan(&count)
+	return count, err
+}

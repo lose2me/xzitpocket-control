@@ -1361,6 +1361,13 @@ import { template } from './template.js';
           courseFitScanning.value = false;
         }
       });
+      const runCourseFitsNow = () => call(async () => {
+        if (!window.confirm('立即在窗口外执行全部排队的课程拟合任务吗？执行期间会调用 AI。')) return;
+        const out = await api('/api/v1/admin/course-fits/run', { method: 'POST', body: '{}' });
+        const queued = Number(out.queued || 0);
+        notify(queued ? '已开始执行 ' + queued + ' 个课程拟合任务，完成后刷新查看' : '没有排队的课程拟合任务');
+        await loadCourseFits();
+      });
       const retryCourseFit = (row) => call(async () => {
         const item = rawItem(row);
         await api('/api/v1/admin/course-fits/' + encodeURIComponent(item.id) + '/retry', { method: 'POST' });
@@ -2593,7 +2600,7 @@ import { template } from './template.js';
         textbookFits, textbookFitTotal, textbookFitSearch, textbookFitPage, textbookFitSortBy, textbookFitScanning, textbookFitHeaders, textbookFitStatusLabel, textbookFitStatusColor, loadTextbookFits, scanTextbookFits, retryTextbookFit, cancelTextbookFit, openTextbookFitPrompts, sortTextbookFits,
         pdfCanvasEl, pdfFile, pdfPage, pdfPageCount, coverPreviewUrl, existingCoverUrl,
         courses, courseTotal, coursePage, courseItemsPerPage, courseSearch, courseSortBy, courseDialog, courseEditingId, courseForm, courseHeaders, courseCodesLabel, courseContextsLabel,
-        courseTab, courseFits, courseFitTotal, courseFitSearch, courseFitPage, courseFitSortBy, courseFitScanning, courseFitHeaders, courseFitStatusLabel, courseFitStatusColor, sortCourseFits, loadCourseFits, scanCourseFits, retryCourseFit, cancelCourseFit, openCourseFitPrompts,
+        courseTab, courseFits, courseFitTotal, courseFitSearch, courseFitPage, courseFitSortBy, courseFitScanning, courseFitHeaders, courseFitStatusLabel, courseFitStatusColor, sortCourseFits, loadCourseFits, scanCourseFits, retryCourseFit, cancelCourseFit, openCourseFitPrompts, runCourseFitsNow,
         shareCodeHeaders,
         selectedUser, userDialog, loginForm, userStatus, snackbar, overviewDialog, overviewScaleInput, scaleOverviewValue, applyOverviewScale, resetOverviewScale, chartEl, platformChartEl, collegeChartEl, eventChartEl, featureChartEl, cdnStats, cdnTab, cdnDomains, cdnDomain, cdnChartEl, cdnCards, cdnPackage, cdnLoading, cdnError, loadCDNStats, formatBytes, formatBitrate, formatPercent, hostStats, hostLoading, hostError, hostChartEl, hostCards, loadHostStats, refreshActiveStats, activePackage, formatBytesIEC, bucketStats, bucketLoading, bucketError, bucketChartEl, bucketCards, activeBucket, activeBucketKey, loadBucketStats, formatStorageMB, nav, visibleNav, title, statCards, adminName, canRead, canWrite, canEditView, settingPermission, canWriteSettingGroup,
         platformRows, versionRows, collegeRows, classRows, eventRows, cdkActivationRows, featureRows, userDetails, userHeaders, deviceHeaders, riskHeaders, auditHeaders, errorReportHeaders, userDeviceHeaders,

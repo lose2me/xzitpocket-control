@@ -65,3 +65,17 @@ func (s *Server) adminCourseFitCancel(w http.ResponseWriter, r *http.Request, id
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"cancelled": true})
 }
+
+// adminCourseFitRun drains the queued runs once, outside the AI window.
+func (s *Server) adminCourseFitRun(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.authAdmin(w, r)
+	if !ok || !checkAdminCSRF(w, r) {
+		return
+	}
+	queued, err := s.App.RunCourseFitsNow(r.Context(), p.Admin.ID)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"queued": queued, "started": queued > 0})
+}
