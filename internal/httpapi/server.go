@@ -423,7 +423,7 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminCourseFitRetry(w, r, segment(path, 2))
 	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "cancel", "admin", "course-fits"):
 		s.adminCourseFitCancel(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "run", "admin", "course-fits"):
+	case r.Method == http.MethodPost && path == "/admin/course-fits/run":
 		s.adminCourseFitRun(w, r)
 	case r.Method == http.MethodGet && path == "/admin/courses":
 		s.adminCourses(w, r)
