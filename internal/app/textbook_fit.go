@@ -22,7 +22,7 @@ import (
 
 const (
 	textbookFitScanBatch = 20
-	textbookFitMaxTokens = 2048
+	textbookFitMaxTokens = 8192
 )
 
 // TextbookFitTaskView is one administrator-facing fitting run.
@@ -268,13 +268,7 @@ func (a *App) runTextbookFitTask(ctx context.Context, task sqlite.TextbookFitTas
 		finish("failed", 0, "[]", err.Error(), "")
 		return
 	}
-	state := a.ai()
-	if state.model == nil {
-		finish("failed", 0, "[]", "AI 未启用", "")
-		return
-	}
-	content, calls, err := state.model.Complete(ctx, a.cfg().AIFitSystem, instruction, textbookFitMaxTokens)
-	prompts := ai.AppendPromptCalls("", calls)
+	content, prompts, err := a.completeFit(ctx, a.cfg().AIFitSystem, instruction, textbookFitMaxTokens)
 	if err != nil {
 		finish("failed", 0, "[]", fitErrorText(err), prompts)
 		return

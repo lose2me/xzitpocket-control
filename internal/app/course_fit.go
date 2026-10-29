@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -23,7 +24,7 @@ import (
 
 const (
 	courseFitScanBatch = 20
-	courseFitMaxTokens = 2048
+	courseFitMaxTokens = 8192
 )
 
 // CourseFitTaskView is one administrator-facing course fitting run.
@@ -371,13 +372,7 @@ func (a *App) runCourseFitTask(ctx context.Context, task sqlite.CourseFitTask) {
 		finish("failed", 0, "[]", err.Error(), "")
 		return
 	}
-	state := a.ai()
-	if state.model == nil {
-		finish("failed", 0, "[]", "AI 未启用", "")
-		return
-	}
-	content, calls, err := state.model.Complete(ctx, a.cfg().AICourseFitSystem, instruction, courseFitMaxTokens)
-	prompts := ai.AppendPromptCalls("", calls)
+	content, prompts, err := a.completeFit(ctx, a.cfg().AICourseFitSystem, instruction, courseFitMaxTokens)
 	if err != nil {
 		finish("failed", 0, "[]", fitErrorText(err), prompts)
 		return
@@ -532,4 +527,36 @@ func (a *App) runCourseFitQueue(ctx context.Context) int {
 		a.runCourseFitTask(ctx, task)
 		processed++
 	}
+}
+
+// completeFit calls the model for a fitting pass. Reasoning models can spend
+// the whole token budget on hidden reasoning and return an empty answer, so an
+// empty reply is retried once. Permanent API errors are not retried.
+func (a *App) completeFit(ctx context.Context, system, instruction string, maxTokens int) (string, string, error) {
+	state := a.ai()
+	if state.model == nil {
+		return "", "", errors.New("AI 未启用")
+	}
+	prompts := ""
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		content, calls, err := state.model.Complete(ctx, system, instruction, maxTokens)
+		prompts = ai.AppendPromptCalls(prompts, calls)
+		if err != nil {
+			lastErr = err
+			if ai.IsPermanentError(err) || ctx.Err() != nil {
+				break
+			}
+			continue
+		}
+		if strings.TrimSpace(content) == "" {
+			lastErr = errors.New("AI 返回为空")
+			continue
+		}
+		return content, prompts, nil
+	}
+	if lastErr == nil {
+		lastErr = errors.New("AI 未返回内容")
+	}
+	return "", prompts, lastErr
 }
