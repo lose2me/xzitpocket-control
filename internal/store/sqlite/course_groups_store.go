@@ -310,3 +310,53 @@ func (s *Store) GroupCodesForCodes(ctx context.Context, codes []string) (map[str
 	}
 	return out, nil
 }
+
+// CourseContextCandidate is one (course, uploader) pair used to backfill the
+// contexts of courses uploaded before the app sent them. The uploader is found
+// through the course-upload audit timestamp (courses are created with the same
+// instant) or, failing that, through a textbook contributor.
+type CourseContextCandidate struct {
+	Code      string
+	ActorID   string
+	CreatedAt time.Time
+}
+
+// CourseContextCandidates returns the uploaders of courses that have no
+// context yet. Running the backfill again is a no-op because answered courses
+// are excluded.
+func (s *Store) CourseContextCandidates(ctx context.Context) ([]CourseContextCandidate, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT c.code, a.actor_id, c.created_at
+		FROM courses c
+		JOIN audit_logs a ON a.action = 'course_upload' AND a.created_at = c.created_at
+		WHERE a.actor_id <> ''
+		  AND NOT EXISTS (SELECT 1 FROM course_contexts cc WHERE cc.course_code = c.code)
+		UNION
+		SELECT c.code, t.contributor_user_id, c.created_at
+		FROM courses c
+		JOIN textbook_courses tc ON tc.course_code = c.code
+		JOIN textbooks t ON t.id = tc.textbook_id
+		WHERE t.contributor_user_id <> ''
+		  AND NOT EXISTS (SELECT 1 FROM course_contexts cc WHERE cc.course_code = c.code)
+		ORDER BY c.created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := make(map[string]bool)
+	candidates := make([]CourseContextCandidate, 0, 128)
+	for rows.Next() {
+		var item CourseContextCandidate
+		var created int64
+		if err := rows.Scan(&item.Code, &item.ActorID, &created); err != nil {
+			return nil, err
+		}
+		key := item.Code + "\x00" + item.ActorID
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		item.CreatedAt = time.UnixMilli(created).UTC()
+		candidates = append(candidates, item)
+	}
+	return candidates, rows.Err()
+}

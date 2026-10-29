@@ -114,6 +114,15 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("initialize application: %w", err)
 	}
+	// Courses uploaded before the app reported term/grade/college get a context
+	// derived from the uploader's student number and user row. Idempotent.
+	backfillCtx, cancelBackfill := context.WithTimeout(ctx, 20*time.Second)
+	if count, err := application.BackfillCourseContexts(backfillCtx); err != nil {
+		logger.Warn("backfill course contexts", "error", err)
+	} else if count > 0 {
+		logger.Info("backfilled course contexts", "courses", count)
+	}
+	cancelBackfill()
 	staticFS := staticAssets(cfg, logger)
 	handler := httpapi.New(application, spaHandler(staticFS), logger)
 	server := &http.Server{Addr: cfg.Addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

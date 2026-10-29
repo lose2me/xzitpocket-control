@@ -86,12 +86,32 @@ const (
 // each course uses. Course numbers are unique; existing courses and existing
 // textbook associations are never overwritten.
 func (a *App) UploadCourses(ctx context.Context, p SessionPrincipal, in CourseUploadInput) (map[string]any, error) {
+	now := time.Now().UTC()
 	if len(in.Items) == 0 || len(in.Items) > maxCourseBatch {
 		return nil, Err("invalid_courses", "课程数量必须为 1-200", 400)
 	}
 	in.Term = strings.TrimSpace(in.Term)
 	in.Grade = strings.TrimSpace(in.Grade)
 	in.College = strings.TrimSpace(in.College)
+	// Older app builds send no context. Derive it from the authenticated
+	// account: the term from now, the grade from the student number's
+	// enrollment year and the college from the user row.
+	if in.Term == "" {
+		in.Term, _, _ = termForTime(now)
+	}
+	if in.Grade == "" || in.College == "" {
+		info := a.courseContextActor(ctx, p.User.ID)
+		if in.Grade == "" {
+			_, academicYear, term := termForTime(now)
+			in.Grade = gradeLabelFromStudentID(info.studentID, academicYear, term)
+		}
+		if in.College == "" {
+			in.College = strings.TrimSpace(p.User.CollegeName)
+			if in.College == "" {
+				in.College = info.college
+			}
+		}
+	}
 	for _, field := range []struct {
 		value string
 		name  string
@@ -136,7 +156,6 @@ func (a *App) UploadCourses(ctx context.Context, p SessionPrincipal, in CourseUp
 	if len(courses) == 0 {
 		return nil, Err("invalid_courses", "课程数量必须为 1-200", 400)
 	}
-	now := time.Now().UTC()
 	var err error
 	accepted, acceptedBooks := 0, 0
 	if a.cfg().IngestCourses.Enabled() {

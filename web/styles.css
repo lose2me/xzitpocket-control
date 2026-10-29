@@ -406,8 +406,9 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 56px;
-  padding: 6px 6px 6px 16px;
+  /* Matches the outlined text fields (density=comfortable) next to it. */
+  height: 48px;
+  padding: 0 4px 0 16px;
   border: 1px solid #c5cdd1;
   border-radius: 4px;
   background: #fff;
@@ -427,6 +428,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -434,12 +436,19 @@ body {
   font-size: 0.875rem;
   line-height: 1.4;
   color: #24343b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .setting-toggle__hint {
   font-size: 0.75rem;
   line-height: 1.35;
   color: #6b7c84;
+  /* One line only: truncate instead of growing the row. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .setting-toggle__control {
