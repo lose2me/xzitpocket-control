@@ -30,6 +30,7 @@ const (
 // CourseFitTaskView is one administrator-facing course fitting run.
 type CourseFitTaskView struct {
 	ID          string `json:"id"`
+	Name        string `json:"name,omitempty"`
 	Scope       string `json:"scope"`
 	Status      string `json:"status"`
 	ItemCount   int    `json:"item_count"`
@@ -237,7 +238,7 @@ func courseFitTaskView(task sqlite.CourseFitTask) CourseFitTaskView {
 		elapsed = int64(end.Sub(task.StartedAt).Seconds())
 	}
 	return CourseFitTaskView{
-		ID: task.ID, Scope: task.Scope, Status: task.Status,
+		ID: task.ID, Name: fitTaskName(task.ItemsJSON), Scope: task.Scope, Status: task.Status,
 		ItemCount: task.ItemCount, MergedCount: task.MergedCount,
 		Error: task.Error, Model: task.Model, Prompts: task.PromptsJSON, Result: task.ResultJSON,
 		CreatedAt: task.CreatedAt.Format(time.RFC3339), UpdatedAt: task.UpdatedAt.Format(time.RFC3339),

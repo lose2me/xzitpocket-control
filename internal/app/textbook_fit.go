@@ -28,6 +28,7 @@ const (
 // TextbookFitTaskView is one administrator-facing fitting run.
 type TextbookFitTaskView struct {
 	ID          string `json:"id"`
+	Name        string `json:"name,omitempty"`
 	Scope       string `json:"scope"`
 	Status      string `json:"status"`
 	ItemCount   int    `json:"item_count"`
@@ -153,7 +154,7 @@ func textbookFitTaskView(task sqlite.TextbookFitTask) TextbookFitTaskView {
 		elapsed = int64(end.Sub(task.StartedAt).Seconds())
 	}
 	return TextbookFitTaskView{
-		ID: task.ID, Scope: task.Scope, Status: task.Status,
+		ID: task.ID, Name: fitTaskName(task.ItemsJSON), Scope: task.Scope, Status: task.Status,
 		ItemCount: task.ItemCount, MergedCount: task.MergedCount,
 		Error: task.Error, Model: task.Model, Prompts: task.PromptsJSON, Result: task.ResultJSON,
 		CreatedAt: task.CreatedAt.Format(time.RFC3339), UpdatedAt: task.UpdatedAt.Format(time.RFC3339),
@@ -395,4 +396,21 @@ func fitTagsCompatible(books []sqlite.Textbook, group []int) bool {
 		}
 	}
 	return true
+}
+
+// fitTaskName returns the first record's display name, so the console can show
+// the original spelling instead of the normalized scope key.
+func fitTaskName(itemsJSON string) string {
+	var items []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(itemsJSON), &items); err != nil {
+		return ""
+	}
+	for _, item := range items {
+		if name := strings.TrimSpace(item.Name); name != "" {
+			return name
+		}
+	}
+	return ""
 }

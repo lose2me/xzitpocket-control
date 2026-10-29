@@ -1391,7 +1391,7 @@ import { template } from './template.js';
         } catch (_) {}
         aiPromptCalls.value = Array.isArray(calls) ? calls : [];
         aiPromptText.value = text;
-        aiPromptTitle.value = '课程拟合 · ' + (item.scope || '');
+        aiPromptTitle.value = '课程拟合 · ' + (item.name || item.scope || '');
         aiPromptTab.value = aiPromptCalls.value.length ? '0' : 'json';
         aiPromptDialog.value = true;
       });
@@ -1624,7 +1624,7 @@ import { template } from './template.js';
         } catch (_) {}
         aiPromptCalls.value = Array.isArray(calls) ? calls : [];
         aiPromptText.value = text;
-        aiPromptTitle.value = '教材拟合 · ' + (item.scope || '');
+        aiPromptTitle.value = '教材拟合 · ' + (item.name || item.scope || '');
         aiPromptTab.value = aiPromptCalls.value.length ? '0' : 'json';
         aiPromptDialog.value = true;
       });

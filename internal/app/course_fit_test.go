@@ -110,6 +110,10 @@ func TestCourseFittingGroupsSameCourse(t *testing.T) {
 	if final.Status != "succeeded" || final.MergedCount != 1 || final.PromptsJSON == "" {
 		t.Fatalf("task after run = %+v", final)
 	}
+	view, err := a.GetCourseFitTaskForAdmin(ctx, task.ID)
+	if err != nil || view.Name != "高等数学" || view.Scope == "" {
+		t.Fatalf("task view = %#v err=%v", view, err)
+	}
 	groups, err := store.ListCourseGroups(ctx)
 	if err != nil || len(groups) != 1 || len(groups[0].Codes) != 2 {
 		t.Fatalf("groups = %#v err=%v", groups, err)

@@ -96,6 +96,9 @@ func TestTextbookFittingMergesSameBook(t *testing.T) {
 	if final.Status != "succeeded" || final.MergedCount != 1 || final.PromptsJSON == "" || final.FinishedAt.IsZero() {
 		t.Fatalf("task after run = %+v", final)
 	}
+	if view, err := a.GetTextbookFitTaskForAdmin(ctx, task.ID); err != nil || view.Name != "军事理论教程" {
+		t.Fatalf("task view = %#v err=%v", view, err)
+	}
 	books, err := store.ListTextbooks(ctx, 50, 0, "", "", "", false)
 	if err != nil {
 		t.Fatal(err)
