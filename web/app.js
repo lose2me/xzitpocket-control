@@ -417,6 +417,14 @@ import { template } from './template.js';
       const courseEditingId = ref('');
       const courseForm = ref({ code: '', name: '' });
       const courseSortBy = ref([]);
+      const courseTab = ref('publish');
+      const courseFits = ref([]);
+      const courseFitTotal = ref(0);
+      const courseFitSearch = ref('');
+      const courseFitPage = ref(1);
+      const courseFitSortBy = ref([]);
+      const courseFitScanning = ref(false);
+      const sortCourseFits = setLocalSort(courseFitSortBy, courseFitPage);
       const textbooks = ref([]);
       const textbookTotal = ref(0);
       const textbookPage = ref(1);
@@ -936,12 +944,34 @@ import { template } from './template.js';
         { title: '状态', key: 'status', width: '9%' }
       ];
       const courseHeaders = computed(() => withActions([
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '6%' },
-        { title: '课程名称', key: 'name', sortable: true, width: '30%' },
-        { title: '课程编号', key: 'code', sortable: true, width: '20%' },
-        { title: '关联书籍', key: 'books_text', width: '33%' },
-        { title: '更新时间', key: 'updated_at', width: '11%' }
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '8%' },
+        { title: '课程名称', key: 'name', sortable: true, width: '22%' },
+        { title: '课程编号', key: 'codes_text', sortable: false, width: '16%' },
+        { title: '年级 / 学院', key: 'contexts_text', sortable: false, width: '18%' },
+        { title: '关联书籍', key: 'books_text', width: '26%' },
+        { title: '更新时间', key: 'updated_at', width: '10%' }
       ], canWrite('courses')));
+      const courseFitHeaders = [
+        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '26%' },
+        { title: '课程名称', key: 'scope', width: '28%' },
+        { title: '课程号', key: 'item_count', align: 'center', width: '9%' },
+        { title: '合并', key: 'merged_count', align: 'center', width: '8%' },
+        { title: '状态', key: 'status', align: 'center', width: '10%' },
+        { title: '更新时间', key: 'updated_at', width: '18%' }
+      ];
+      const courseFitStatusLabel = (status) => ({ queued: '排队中', running: '拟合中', succeeded: '已完成', failed: '失败', cancelled: '取消' }[status] || valueOrDash(status));
+      const courseFitStatusColor = (status) => ({ queued: 'info', running: 'warning', succeeded: 'success', failed: 'error', cancelled: 'grey' }[status] || 'grey');
+      const courseCodesLabel = (item) => {
+        const codes = (item && item.codes) || [];
+        return codes.length ? codes.map(shortCourseCode).join(' / ') : valueOrDash(item && item.code);
+      };
+      const courseContextsLabel = (item) => {
+        const contexts = (item && item.contexts) || [];
+        if (!contexts.length) return '—';
+        const labels = [...new Set(contexts.map(ctx => [ctx.grade, ctx.college].filter(Boolean).join(' · ')).filter(Boolean))];
+        if (!labels.length) return '—';
+        return labels.length > 2 ? labels.slice(0, 2).join('；') + ' 等 ' + labels.length + ' 项' : labels.join('；');
+      };
       const riskOptions = [{ title: '全部', value: '' }, { title: '未查看', value: 'false' }, { title: '已查看', value: 'true' }];
       const bankStatusOptions = [{ title: '启用', value: 'active' }, { title: '停用', value: 'disabled' }];
       const questionTypeOptions = ['单选题', '多选题', '判断题', '填空题'];
@@ -1306,10 +1336,58 @@ import { template } from './template.js';
         const search = (courseSearch.value || '').trim();
         const query = search ? '&q=' + encodeURIComponent(search) : '';
         const out = await api('/api/v1/admin/courses?limit=' + courseItemsPerPage.value + '&offset=' + offset + query + sortQuery(courseSortBy.value));
-        courses.value = (out.items || []).map(item => Object.assign({}, item, { books_text: booksLabel(item.books) }));
+        courses.value = (out.items || []).map(item => Object.assign({}, item, {
+          books_text: booksLabel(item.books),
+          codes_text: courseCodesLabel(item),
+          contexts_text: courseContextsLabel(item),
+        }));
         courseTotal.value = out.total || 0;
       };
       const sortCourses = (sortBy) => call(async () => { courseSortBy.value = Array.isArray(sortBy) ? sortBy : []; coursePage.value = 1; await loadCourses(); });
+      const loadCourseFits = async () => {
+        if (!canRead('courses')) return;
+        const out = await api('/api/v1/admin/course-fits?limit=200&q=' + encodeURIComponent(courseFitSearch.value || ''));
+        courseFits.value = out.items || [];
+        courseFitTotal.value = out.total || 0;
+      };
+      const scanCourseFits = () => call(async () => {
+        courseFitScanning.value = true;
+        try {
+          const out = await api('/api/v1/admin/course-fits', { method: 'POST', body: '{}' });
+          const queued = Number(out.queued || 0);
+          notify(queued ? '已加入 ' + queued + ' 个课程拟合任务，窗口期内执行' : '没有新的重复课程需要拟合');
+          await loadCourseFits();
+        } finally {
+          courseFitScanning.value = false;
+        }
+      });
+      const retryCourseFit = (row) => call(async () => {
+        const item = rawItem(row);
+        await api('/api/v1/admin/course-fits/' + encodeURIComponent(item.id) + '/retry', { method: 'POST' });
+        notify('已重新排队');
+        await loadCourseFits();
+      });
+      const cancelCourseFit = (row) => call(async () => {
+        const item = rawItem(row);
+        await api('/api/v1/admin/course-fits/' + encodeURIComponent(item.id) + '/cancel', { method: 'POST' });
+        notify('已取消');
+        await loadCourseFits();
+      });
+      const openCourseFitPrompts = (row) => call(async () => {
+        const item = rawItem(row);
+        const out = await api('/api/v1/admin/course-fits/' + encodeURIComponent(item.id));
+        let text = out.prompts || '';
+        let calls = [];
+        try {
+          calls = JSON.parse(text);
+          text = JSON.stringify(calls, null, 2);
+        } catch (_) {}
+        aiPromptCalls.value = Array.isArray(calls) ? calls : [];
+        aiPromptText.value = text;
+        aiPromptTitle.value = '课程拟合 · ' + (item.scope || '');
+        aiPromptTab.value = aiPromptCalls.value.length ? '0' : 'json';
+        aiPromptDialog.value = true;
+      });
       const searchCourses = () => call(async () => { coursePage.value = 1; await loadCourses(); });
       const openNewCourse = () => {
         courseEditingId.value = '';
@@ -2137,7 +2215,7 @@ import { template } from './template.js';
           else if (view.value === 'library') await loadLibrary();
           else if (view.value === 'textbooks') await Promise.all([canRead('textbook-submissions') && loadTextbookSubmissions(), canRead('textbooks') && loadTextbooks(), canRead('textbooks') && loadArchivedTextbooks(), canRead('textbooks') && loadTextbookFits()]);
           else if (view.value === 'resources') await Promise.all([canRead('resource-submissions') && loadResourceSubmissions(), canRead('resources') && loadCourses(), canRead('resources') && loadArchivedResources(), canRead('resources') && loadAITasks()]);
-          else if (view.value === 'courses') await loadCourses();
+          else if (view.value === 'courses') await Promise.all([loadCourses(), canRead('courses') && loadCourseFits()]);
           else if (view.value === 'share-codes') await loadShareCodes();
           else if (view.value === 'app-config') await Promise.all([canRead('app-release') && loadRelease(), canRead('app-release') && loadReleaseTest(), canRead('school-calendar') && loadSchoolCalendar()]);
           else if (view.value === 'web-config') await loadSettings();
@@ -2149,6 +2227,7 @@ import { template } from './template.js';
         if (name === 'library') libraryTab.value = 'publish';
         else if (name === 'textbooks') textbookTab.value = canRead('textbooks') ? 'publish' : 'review';
         else if (name === 'resources') resourceTab.value = canRead('resources') ? 'publish' : 'review';
+        else if (name === 'courses') courseTab.value = 'publish';
         else if (name === 'app-config') appConfigTab.value = canRead('app-release') ? 'release' : 'calendar';
       };
       watch(view, selectAllowedTabs);
@@ -2513,7 +2592,8 @@ import { template } from './template.js';
         aiTasks, aiTotal, aiSearch, aiHeaders, aiStatusLabel, aiElapsedLabel, aiActionLabel, aiIsLatestTask, aiIsLatestOutput, aiPromptDialog, aiPromptText, aiPromptTitle, aiPromptCalls, aiPromptActiveCall, aiPromptTab, promptViewEl, renderAIPrompts, loadAITasks, enqueueAIItem, reanalyzeAITask, retryAITask, cancelAITask, downloadAITask, openAIPrompts,
         textbookFits, textbookFitTotal, textbookFitSearch, textbookFitPage, textbookFitSortBy, textbookFitScanning, textbookFitHeaders, textbookFitStatusLabel, textbookFitStatusColor, loadTextbookFits, scanTextbookFits, retryTextbookFit, cancelTextbookFit, openTextbookFitPrompts, sortTextbookFits,
         pdfCanvasEl, pdfFile, pdfPage, pdfPageCount, coverPreviewUrl, existingCoverUrl,
-        courses, courseTotal, coursePage, courseItemsPerPage, courseSearch, courseSortBy, courseDialog, courseEditingId, courseForm, courseHeaders,
+        courses, courseTotal, coursePage, courseItemsPerPage, courseSearch, courseSortBy, courseDialog, courseEditingId, courseForm, courseHeaders, courseCodesLabel, courseContextsLabel,
+        courseTab, courseFits, courseFitTotal, courseFitSearch, courseFitPage, courseFitSortBy, courseFitScanning, courseFitHeaders, courseFitStatusLabel, courseFitStatusColor, sortCourseFits, loadCourseFits, scanCourseFits, retryCourseFit, cancelCourseFit, openCourseFitPrompts,
         shareCodeHeaders,
         selectedUser, userDialog, loginForm, userStatus, snackbar, overviewDialog, overviewScaleInput, scaleOverviewValue, applyOverviewScale, resetOverviewScale, chartEl, platformChartEl, collegeChartEl, eventChartEl, featureChartEl, cdnStats, cdnTab, cdnDomains, cdnDomain, cdnChartEl, cdnCards, cdnPackage, cdnLoading, cdnError, loadCDNStats, formatBytes, formatBitrate, formatPercent, hostStats, hostLoading, hostError, hostChartEl, hostCards, loadHostStats, refreshActiveStats, activePackage, formatBytesIEC, bucketStats, bucketLoading, bucketError, bucketChartEl, bucketCards, activeBucket, activeBucketKey, loadBucketStats, formatStorageMB, nav, visibleNav, title, statCards, adminName, canRead, canWrite, canEditView, settingPermission, canWriteSettingGroup,
         platformRows, versionRows, collegeRows, classRows, eventRows, cdkActivationRows, featureRows, userDetails, userHeaders, deviceHeaders, riskHeaders, auditHeaders, errorReportHeaders, userDeviceHeaders,

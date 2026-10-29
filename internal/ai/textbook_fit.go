@@ -141,3 +141,56 @@ func (m *Model) Complete(ctx context.Context, system, user string, maxTokens int
 	calls[0].Messages = append(calls[0].Messages, PromptMessage{Role: "assistant", Content: content})
 	return content, calls, nil
 }
+
+// Course fitting: the same course can appear under several course numbers,
+// usually because different colleges/grades or duplicated 教务 records created
+// their own entry. The model sees the uploaded grade/college contexts and the
+// textbooks before deciding that two numbers are the same course.
+
+// DefaultCourseFitSystem is the built-in system prompt for course fitting.
+const DefaultCourseFitSystem = `你是高校课程去重助手。用户会给出课程名称相同的一组课程记录，每条包含课程号、使用该课程号的（学期 年级 学院）上下文，以及该课程号下的教材。
+
+请判断哪些课程号描述的是同一门课：
+1. 名称相同只是候选，还要结合年级、学院和教材判断。
+2. 同一学院、同一年级、教材相同或高度相近的，通常是同一门课（可能是教务重复建号）。
+3. 不同学院开设的同名课程，只有教学内容一致（公共基础课、同名同教材）才合并；学院各自的专业方向课不要合并。
+4. 年级不同但学院和教材一致、课程内容连续重复开设的，可以合并；层次不同（如 A/B 班、专业班）不要合并。
+5. 教材明显不同、且没有共同上下文的，不要合并。
+6. 没有上下文或没有教材、无法判断时，不要合并。
+7. 每条记录最多出现在一组里。
+
+只输出一个 JSON 对象，不要输出 markdown 代码块或任何解释，格式：
+{"groups":[[0,2],[1,3]]}
+
+数组里只列出可以合并的组（每组至少两个序号），序号是记录里的 index；不能合并的记录不必输出。`
+
+// DefaultCourseFitInstruction is the user message prefix. %s is replaced by
+// the JSON course list; without a placeholder the list is appended.
+const DefaultCourseFitInstruction = `以下是课程名称相同的一组课程记录（JSON），请按系统要求判断哪些课程号是同一门课，并只输出 JSON：
+
+%s`
+
+// CourseFitRow is one course record sent to the model.
+type CourseFitRow struct {
+	Index    int      `json:"index"`
+	Code     string   `json:"code"`
+	Name     string   `json:"name"`
+	Contexts []string `json:"contexts,omitempty"`
+	Books    []string `json:"books,omitempty"`
+}
+
+// BuildCourseFitPrompt renders the user message for one candidate group.
+func BuildCourseFitPrompt(instruction string, rows []CourseFitRow) (string, error) {
+	payload, err := json.Marshal(rows)
+	if err != nil {
+		return "", err
+	}
+	instruction = strings.TrimSpace(instruction)
+	if instruction == "" {
+		instruction = DefaultCourseFitInstruction
+	}
+	if strings.Contains(instruction, "%s") {
+		return strings.Replace(instruction, "%s", string(payload), 1), nil
+	}
+	return instruction + "\n\n" + string(payload), nil
+}

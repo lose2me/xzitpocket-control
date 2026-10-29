@@ -90,6 +90,10 @@ type Config struct {
 	AIFitEnabled     bool
 	AIFitSystem      string
 	AIFitInstruction string
+	// AICourseFit* drive the course-number de-duplication pass.
+	AICourseFitEnabled     bool
+	AICourseFitSystem      string
+	AICourseFitInstruction string
 }
 
 // AdminPages are the console pages that can be granted read/write access.
@@ -167,6 +171,9 @@ func Load() (Config, error) {
 		AIFitEnabled:             boolConfigValue(values, SettingAIFitEnabled, true),
 		AIFitSystem:              configValue(values, SettingAIFitSystem, ai.DefaultFitSystem),
 		AIFitInstruction:         configValue(values, SettingAIFitInstruction, ai.DefaultFitInstruction),
+		AICourseFitEnabled:       boolConfigValue(values, SettingAICourseFitEnabled, true),
+		AICourseFitSystem:        configValue(values, SettingAICourseFitSystem, ai.DefaultCourseFitSystem),
+		AICourseFitInstruction:   configValue(values, SettingAICourseFitInstruction, ai.DefaultCourseFitInstruction),
 	}
 	// AI is enabled whenever a key is configured; there is no separate switch.
 	cfg.AIAnalysisEnabled = strings.TrimSpace(cfg.AIAPIKey) != ""

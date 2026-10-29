@@ -342,6 +342,61 @@ CREATE TABLE IF NOT EXISTS textbook_fit_tasks (
 CREATE INDEX IF NOT EXISTS idx_textbook_fit_tasks_status ON textbook_fit_tasks(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_textbook_fit_tasks_scope ON textbook_fit_tasks(scope, created_at);
 
+-- Course contexts recorded from each app upload: which term, grade and college
+-- actually took the course. The AI course fitting uses them to decide whether
+-- two same-name course numbers are the same course.
+CREATE TABLE IF NOT EXISTS course_contexts (
+    course_code TEXT NOT NULL,
+    term TEXT NOT NULL DEFAULT '',
+    grade TEXT NOT NULL DEFAULT '',
+    college TEXT NOT NULL DEFAULT '',
+    seen_count INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (course_code, term, grade, college)
+);
+
+CREATE INDEX IF NOT EXISTS idx_course_contexts_code ON course_contexts(course_code);
+
+-- Course groups fold course numbers that belong to the same course. Content
+-- stays attached to its own course number; lookups expand the group.
+CREATE TABLE IF NOT EXISTS course_groups (
+    id TEXT PRIMARY KEY,
+    primary_code TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS course_group_codes (
+    group_id TEXT NOT NULL REFERENCES course_groups(id) ON DELETE CASCADE,
+    code TEXT NOT NULL UNIQUE,
+    PRIMARY KEY (group_id, code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_course_group_codes_group ON course_group_codes(group_id);
+
+-- AI course fitting runs (same shape as textbook_fit_tasks).
+CREATE TABLE IF NOT EXISTS course_fit_tasks (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
+    fingerprint TEXT NOT NULL DEFAULT '',
+    item_count INTEGER NOT NULL DEFAULT 0,
+    merged_count INTEGER NOT NULL DEFAULT 0,
+    items_json TEXT NOT NULL DEFAULT '[]',
+    result_json TEXT NOT NULL DEFAULT '[]',
+    error TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    prompts_json TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    started_at INTEGER NOT NULL DEFAULT 0,
+    finished_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_course_fit_tasks_status ON course_fit_tasks(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_course_fit_tasks_scope ON course_fit_tasks(scope, created_at);
+
 CREATE INDEX IF NOT EXISTS idx_courses_name ON courses(name);
 CREATE INDEX IF NOT EXISTS idx_textbooks_name ON textbooks(name);
 CREATE INDEX IF NOT EXISTS idx_textbooks_course ON textbooks(course_code);

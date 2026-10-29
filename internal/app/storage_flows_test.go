@@ -96,7 +96,7 @@ func TestUploadCourseResourcesValidationAndFailures(t *testing.T) {
 	if len(out["items"].([]ResourceView)) != 0 || len(out["failed"].([]map[string]string)) != 1 {
 		t.Fatalf("storage failure = %#v", out)
 	}
-	resources, err := store.ListResources(ctx, 10, 0, "失败.pdf", "C1", "", "", false)
+	resources, err := store.ListResources(ctx, 10, 0, "失败.pdf", []string{"C1"}, "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

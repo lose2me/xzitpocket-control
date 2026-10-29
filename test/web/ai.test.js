@@ -55,6 +55,17 @@ describe('ai analysis helpers', () => {
     expect(h.vm.analysisProgressColor({ analyzable_count: 4, all_analyzed: false })).toBe('warning');
   });
 
+  it('labels course fit state and summarizes group codes/contexts', async () => {
+    h = await consoleHarness({ respond: answer });
+    await settle();
+    expect(h.vm.courseFitStatusLabel('running')).toBe('拟合中');
+    expect(h.vm.courseFitStatusLabel('succeeded')).toBe('已完成');
+    expect(h.vm.courseFitStatusColor('failed')).toBe('error');
+    expect(h.vm.courseCodesLabel({ code: '3007B0003', codes: ['3007B0003', '4DFD4702ED9CB4CEE0630100007FCB27'] })).toContain('/');
+    expect(h.vm.courseContextsLabel({ contexts: [{ grade: '大一上', college: '机电学院' }] })).toBe('大一上 · 机电学院');
+    expect(h.vm.courseContextsLabel({ contexts: [] })).toBe('—');
+  });
+
   it('labels textbook fit task state', async () => {
     h = await consoleHarness({ respond: answer });
     await settle();

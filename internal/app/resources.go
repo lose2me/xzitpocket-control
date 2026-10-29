@@ -153,11 +153,15 @@ func (a *App) enrichAIStatus(ctx context.Context, views []ResourceView) error {
 }
 
 func (a *App) ListResourcesForAdmin(ctx context.Context, limit, offset int, search, courseCode, sort, order string, archived bool) ([]ResourceView, int, error) {
-	items, err := a.Store.ListResources(ctx, clampLimit(limit), max0(offset), search, courseCode, sort, order, archived)
+	codes, err := a.courseGroupCodes(ctx, courseCode)
 	if err != nil {
 		return nil, 0, err
 	}
-	total, err := a.Store.CountResources(ctx, search, courseCode, archived)
+	items, err := a.Store.ListResources(ctx, clampLimit(limit), max0(offset), search, codes, sort, order, archived)
+	if err != nil {
+		return nil, 0, err
+	}
+	total, err := a.Store.CountResources(ctx, search, codes, archived)
 	if err != nil {
 		return nil, 0, err
 	}

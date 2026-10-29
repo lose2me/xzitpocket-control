@@ -49,6 +49,9 @@ const (
 	SettingAIFitEnabled             = "CONTROL_AI_FIT_ENABLED"
 	SettingAIFitSystem              = "CONTROL_AI_PROMPT_FIT_SYSTEM"
 	SettingAIFitInstruction         = "CONTROL_AI_PROMPT_FIT_INSTRUCTION"
+	SettingAICourseFitEnabled       = "CONTROL_AI_COURSE_FIT_ENABLED"
+	SettingAICourseFitSystem        = "CONTROL_AI_PROMPT_COURSE_FIT_SYSTEM"
+	SettingAICourseFitInstruction   = "CONTROL_AI_PROMPT_COURSE_FIT_INSTRUCTION"
 
 	// Ingest switches: each client-side report can be accepted or ignored
 	// without deploying a new build.
@@ -143,6 +146,10 @@ var SettingSpecs = []SettingSpec{
 	{Key: SettingAIFitSystem, Group: "ai", Label: "拟合系统提示词", Kind: SettingKindText, Hint: "留空则用内置模板；模型需只输出 JSON"},
 	{Key: SettingAIFitInstruction, Group: "ai", Label: "拟合指令", Kind: SettingKindText, Hint: "占位符 %s 为教材记录列表（JSON）"},
 
+	{Key: SettingAICourseFitEnabled, Group: "ai", Label: "自动拟合课程", Kind: SettingKindBool, Hint: "窗口期内让 AI 把同名课程的不同课程号合并成一门课（按年级/学院/教材判断）"},
+	{Key: SettingAICourseFitSystem, Group: "ai", Label: "课程拟合系统提示词", Kind: SettingKindText, Hint: "留空则用内置模板；模型需只输出 JSON"},
+	{Key: SettingAICourseFitInstruction, Group: "ai", Label: "课程拟合指令", Kind: SettingKindText, Hint: "占位符 %s 为课程记录列表（JSON）"},
+
 	{Key: SettingAcceptCourses, Group: "ingest", Label: "接收课程上报", Kind: SettingKindBool, Hint: "关闭后 App 上报的课程不再新增或改名"},
 	{Key: SettingAcceptTextbooks, Group: "ingest", Label: "接收书单上报", Kind: SettingKindBool, Hint: "关闭后 App 上报的教材名称不再写入书单"},
 	{Key: SettingAcceptSubmissions, Group: "ingest", Label: "接收资源上传", Kind: SettingKindBool, Hint: "关闭后 App 无法创建上传票据（审核区不再有新提交）"},
@@ -212,6 +219,9 @@ func RuntimeValues(cfg Config) map[string]string {
 		SettingAIFitEnabled:             strconv.FormatBool(cfg.AIFitEnabled),
 		SettingAIFitSystem:              cfg.AIFitSystem,
 		SettingAIFitInstruction:         cfg.AIFitInstruction,
+		SettingAICourseFitEnabled:       strconv.FormatBool(cfg.AICourseFitEnabled),
+		SettingAICourseFitSystem:        cfg.AICourseFitSystem,
+		SettingAICourseFitInstruction:   cfg.AICourseFitInstruction,
 		SettingAcceptCourses:            strconv.FormatBool(cfg.IngestCourses.Enabled()),
 		SettingAcceptTextbooks:          strconv.FormatBool(cfg.IngestTextbooks.Enabled()),
 		SettingAcceptSubmissions:        strconv.FormatBool(cfg.IngestSubmissions.Enabled()),
@@ -296,24 +306,26 @@ func ApplyRuntime(cfg *Config, values map[string]string) error {
 	}
 
 	for key, target := range map[string]*string{
-		SettingAIPrecheckSystem:      &cfg.AIPrecheckSystem,
-		SettingAIAnalysisSystem:      &cfg.AIAnalysisSystem,
-		SettingAIPrecheckInstruction: &cfg.AIPrecheckInstruction,
-		SettingAIAnalysisInstruction: &cfg.AIAnalysisInstruction,
-		SettingAIFitSystem:           &cfg.AIFitSystem,
-		SettingAIFitInstruction:      &cfg.AIFitInstruction,
-		SettingCOSRegion:             &cfg.COSRegion,
-		SettingCOSBucket:             &cfg.COSBucket,
-		SettingCOSSecretID:           &cfg.COSSecretID,
-		SettingCOSSecretKey:          &cfg.COSSecretKey,
-		SettingCOSWebsiteBucket:      &cfg.COSWebsiteBucket,
-		SettingCDNAuthKey:            &cfg.CDNAuthKey,
-		SettingMonitorSecretID:       &cfg.MonitorSecretID,
-		SettingMonitorSecretKey:      &cfg.MonitorSecretKey,
-		SettingAIAPIKey:              &cfg.AIAPIKey,
-		SettingAIModel:               &cfg.AIModel,
-		SettingAIWindows:             &cfg.AIWindows,
-		SettingAITimezone:            &cfg.AITimezone,
+		SettingAIPrecheckSystem:       &cfg.AIPrecheckSystem,
+		SettingAIAnalysisSystem:       &cfg.AIAnalysisSystem,
+		SettingAIPrecheckInstruction:  &cfg.AIPrecheckInstruction,
+		SettingAIAnalysisInstruction:  &cfg.AIAnalysisInstruction,
+		SettingAIFitSystem:            &cfg.AIFitSystem,
+		SettingAIFitInstruction:       &cfg.AIFitInstruction,
+		SettingAICourseFitSystem:      &cfg.AICourseFitSystem,
+		SettingAICourseFitInstruction: &cfg.AICourseFitInstruction,
+		SettingCOSRegion:              &cfg.COSRegion,
+		SettingCOSBucket:              &cfg.COSBucket,
+		SettingCOSSecretID:            &cfg.COSSecretID,
+		SettingCOSSecretKey:           &cfg.COSSecretKey,
+		SettingCOSWebsiteBucket:       &cfg.COSWebsiteBucket,
+		SettingCDNAuthKey:             &cfg.CDNAuthKey,
+		SettingMonitorSecretID:        &cfg.MonitorSecretID,
+		SettingMonitorSecretKey:       &cfg.MonitorSecretKey,
+		SettingAIAPIKey:               &cfg.AIAPIKey,
+		SettingAIModel:                &cfg.AIModel,
+		SettingAIWindows:              &cfg.AIWindows,
+		SettingAITimezone:             &cfg.AITimezone,
 	} {
 		if raw, ok := get(key); ok {
 			*target = raw
@@ -342,12 +354,19 @@ func ApplyRuntime(cfg *Config, values map[string]string) error {
 	if err := parseInt(SettingAIImageMaxEdge, 320, 4096, &cfg.AIImageMaxEdge); err != nil {
 		return err
 	}
-	if raw, ok := get(SettingAIFitEnabled); ok {
+	for key, target := range map[string]*bool{
+		SettingAIFitEnabled:       &cfg.AIFitEnabled,
+		SettingAICourseFitEnabled: &cfg.AICourseFitEnabled,
+	} {
+		raw, ok := get(key)
+		if !ok {
+			continue
+		}
 		value, err := strconv.ParseBool(raw)
 		if err != nil {
-			return fmt.Errorf("%s 需要是 true 或 false", SettingAIFitEnabled)
+			return fmt.Errorf("%s 需要是 true 或 false", key)
 		}
-		cfg.AIFitEnabled = value
+		*target = value
 	}
 	// Blank prompts fall back to the built-in templates.
 	for _, item := range []struct {
@@ -360,6 +379,8 @@ func ApplyRuntime(cfg *Config, values map[string]string) error {
 		{&cfg.AIAnalysisInstruction, ai.DefaultAnalysisInstruction},
 		{&cfg.AIFitSystem, ai.DefaultFitSystem},
 		{&cfg.AIFitInstruction, ai.DefaultFitInstruction},
+		{&cfg.AICourseFitSystem, ai.DefaultCourseFitSystem},
+		{&cfg.AICourseFitInstruction, ai.DefaultCourseFitInstruction},
 	} {
 		if strings.TrimSpace(*item.value) == "" {
 			*item.value = item.fallback

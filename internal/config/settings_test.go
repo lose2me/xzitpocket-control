@@ -137,6 +137,7 @@ func TestApplyRuntimeRejectsInvalid(t *testing.T) {
 		SettingAIImageMaxEdge:       "10",
 		SettingHidePECourses:        "yes-please",
 		SettingAIFitEnabled:         "maybe",
+		SettingAICourseFitEnabled:   "maybe",
 	} {
 		cfg := Config{}
 		if err := ApplyRuntime(&cfg, map[string]string{key: value}); err == nil {

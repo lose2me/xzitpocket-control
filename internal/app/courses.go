@@ -27,9 +27,24 @@ type CourseUploadItem struct {
 	Books []CourseBookInput `json:"books"`
 }
 
-// CourseUploadInput is the batch payload sent when a client logs in.
+// CourseUploadInput is the batch payload sent when a client logs in. The
+// top-level Term/Grade/College describe the student's current semester and
+// college; control records them per course so the AI can reason about which
+// course numbers are the same course.
 type CourseUploadInput struct {
-	Items []CourseUploadItem `json:"items"`
+	Term    string             `json:"term"`
+	Grade   string             `json:"grade"`
+	College string             `json:"college"`
+	Items   []CourseUploadItem `json:"items"`
+}
+
+// CourseContextView is one term/grade/college that uploaded a course.
+type CourseContextView struct {
+	Term      string `json:"term,omitempty"`
+	Grade     string `json:"grade,omitempty"`
+	College   string `json:"college,omitempty"`
+	SeenCount int64  `json:"seen_count,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
 }
 
 // CourseBookView is the administrator-facing book row.
@@ -42,16 +57,18 @@ type CourseBookView struct {
 // they are managed from the textbook (book list) page. Resources are counted so
 // the resource page can list one row per course.
 type CourseView struct {
-	ID              string           `json:"id"`
-	Code            string           `json:"code"`
-	Name            string           `json:"name"`
-	Books           []CourseBookView `json:"books"`
-	ResourceCount   int              `json:"resource_count"`
-	AnalyzableCount int64            `json:"analyzable_count"`
-	AnalyzedCount   int64            `json:"analyzed_count"`
-	AllAnalyzed     bool             `json:"all_analyzed"`
-	CreatedAt       string           `json:"created_at"`
-	UpdatedAt       string           `json:"updated_at"`
+	ID              string              `json:"id"`
+	Code            string              `json:"code"`
+	Codes           []string            `json:"codes,omitempty"`
+	Name            string              `json:"name"`
+	Contexts        []CourseContextView `json:"contexts,omitempty"`
+	Books           []CourseBookView    `json:"books"`
+	ResourceCount   int                 `json:"resource_count"`
+	AnalyzableCount int64               `json:"analyzable_count"`
+	AnalyzedCount   int64               `json:"analyzed_count"`
+	AllAnalyzed     bool                `json:"all_analyzed"`
+	CreatedAt       string              `json:"created_at"`
+	UpdatedAt       string              `json:"updated_at"`
 }
 
 // CourseWriteInput is the administrator create/update payload.
@@ -71,6 +88,18 @@ const (
 func (a *App) UploadCourses(ctx context.Context, p SessionPrincipal, in CourseUploadInput) (map[string]any, error) {
 	if len(in.Items) == 0 || len(in.Items) > maxCourseBatch {
 		return nil, Err("invalid_courses", "课程数量必须为 1-200", 400)
+	}
+	in.Term = strings.TrimSpace(in.Term)
+	in.Grade = strings.TrimSpace(in.Grade)
+	in.College = strings.TrimSpace(in.College)
+	for _, field := range []struct {
+		value string
+		name  string
+		max   int
+	}{{in.Term, "学期", 64}, {in.Grade, "年级", 32}, {in.College, "学院", 128}} {
+		if len(field.value) > field.max || strings.ContainsAny(field.value, "\r\n\x00") {
+			return nil, Err("invalid_courses", field.name+"信息无效", 400)
+		}
 	}
 	courses := make([]sqlite.CourseInput, 0, len(in.Items))
 	textbooks := make([]sqlite.TextbookInput, 0, len(in.Items))
@@ -116,6 +145,13 @@ func (a *App) UploadCourses(ctx context.Context, p SessionPrincipal, in CourseUp
 			a.Logger.Warn("upload courses failed", "error", err)
 			return nil, err
 		}
+		codes := make([]string, 0, len(courses))
+		for _, course := range courses {
+			codes = append(codes, course.Code)
+		}
+		if err := a.Store.UpsertCourseContexts(ctx, codes, in.Term, in.Grade, in.College, now); err != nil {
+			a.Logger.Warn("record course contexts failed", "error", err)
+		}
 	}
 	if a.cfg().IngestTextbooks.Enabled() {
 		acceptedBooks, err = a.Store.UploadTextbooks(ctx, textbooks, now)
@@ -138,7 +174,7 @@ func courseView(item sqlite.Course, books []sqlite.Textbook, resourceCount int, 
 		views = append(views, CourseBookView{Name: book.Name, Tags: book.Tags})
 	}
 	return CourseView{
-		ID: item.ID, Code: item.Code, Name: item.Name, Books: views, ResourceCount: resourceCount,
+		ID: item.ID, Code: item.Code, Codes: []string{item.Code}, Name: item.Name, Books: views, ResourceCount: resourceCount,
 		AnalyzableCount: stats.Analyzable, AnalyzedCount: stats.Analyzed,
 		AllAnalyzed: stats.Analyzable > 0 && stats.Analyzed == stats.Analyzable,
 		CreatedAt:   item.CreatedAt.Format(time.RFC3339), UpdatedAt: configVersion(item.UpdatedAt),
@@ -174,7 +210,67 @@ func (a *App) ListCoursesForAdmin(ctx context.Context, limit, offset int, search
 	for _, item := range items {
 		views = append(views, courseView(item, booksByCode[item.Code], resourcesByCode[item.Code], analysisByCode[item.Code]))
 	}
+	if err := a.attachCourseGroups(ctx, views); err != nil {
+		return nil, 0, err
+	}
 	return views, total, nil
+}
+
+// attachCourseGroups fills Codes and Contexts for a page of course rows. The
+// context list is the union of every code in the group.
+func (a *App) attachCourseGroups(ctx context.Context, views []CourseView) error {
+	if len(views) == 0 {
+		return nil
+	}
+	primaries := make([]string, 0, len(views))
+	for _, view := range views {
+		primaries = append(primaries, view.Code)
+	}
+	groupCodes, err := a.Store.GroupCodesForCodes(ctx, primaries)
+	if err != nil {
+		return err
+	}
+	allCodes := make([]string, 0, len(primaries)*2)
+	for _, view := range views {
+		allCodes = append(allCodes, groupCodes[view.Code]...)
+	}
+	contexts, err := a.Store.ListCourseContexts(ctx, allCodes)
+	if err != nil {
+		return err
+	}
+	for i := range views {
+		codes := groupCodes[views[i].Code]
+		if len(codes) == 0 {
+			codes = []string{views[i].Code}
+		}
+		views[i].Codes = codes
+		views[i].Contexts = mergeCourseContexts(contexts, codes)
+	}
+	return nil
+}
+
+// mergeCourseContexts deduplicates the contexts of the grouped codes.
+func mergeCourseContexts(byCode map[string][]sqlite.CourseContext, codes []string) []CourseContextView {
+	type key struct{ term, grade, college string }
+	merged := make(map[key]CourseContextView)
+	order := make([]key, 0)
+	for _, code := range codes {
+		for _, item := range byCode[code] {
+			k := key{item.Term, item.Grade, item.College}
+			existing, ok := merged[k]
+			if !ok {
+				order = append(order, k)
+				existing = CourseContextView{Term: item.Term, Grade: item.Grade, College: item.College, UpdatedAt: item.UpdatedAt.Format(time.RFC3339)}
+			}
+			existing.SeenCount += item.SeenCount
+			merged[k] = existing
+		}
+	}
+	views := make([]CourseContextView, 0, len(order))
+	for _, k := range order {
+		views = append(views, merged[k])
+	}
+	return views
 }
 
 func validateCourseWriteInput(in CourseWriteInput) (sqlite.CourseInput, error) {
@@ -289,6 +385,9 @@ func (a *App) DeleteCourseForAdmin(ctx context.Context, id, actor string) error 
 			return ErrNotFound
 		}
 		return err
+	}
+	if err := a.Store.RemoveCourseFromGroup(ctx, item.Code); err != nil {
+		a.Logger.Warn("remove course from group failed", "error", err, "code", item.Code)
 	}
 	return a.Store.AddAudit(ctx, actor, "course_delete", "course", id, "{}", time.Now().UTC())
 }

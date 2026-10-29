@@ -190,6 +190,11 @@ func (a *App) StartAIAnalysis(ctx context.Context) {
 	} else if count > 0 {
 		a.Logger.Info("textbook fit tasks returned to queue after restart", "count", count)
 	}
+	if count, err := a.Store.ResetRunningCourseFitTasks(ctx); err != nil {
+		a.Logger.Error("reset course fit tasks after restart", "error", err)
+	} else if count > 0 {
+		a.Logger.Info("course fit tasks returned to queue after restart", "count", count)
+	}
 	a.cleanupAIWorkDirs(ctx)
 	go func() {
 		timer := time.NewTimer(0)
@@ -220,6 +225,11 @@ func (a *App) StartAIAnalysis(ctx context.Context) {
 					a.Logger.Error("claim textbook fit task", "error", fitErr)
 				} else if fitOK {
 					a.runTextbookFitTask(ctx, fitTask)
+					processed = true
+				} else if courseTask, courseOK, courseErr := a.Store.ClaimNextCourseFitTask(ctx); courseErr != nil {
+					a.Logger.Error("claim course fit task", "error", courseErr)
+				} else if courseOK {
+					a.runCourseFitTask(ctx, courseTask)
 					processed = true
 				}
 			}
@@ -309,6 +319,13 @@ func (a *App) scanAIResources(ctx context.Context) {
 			}
 		} else if queued > 0 {
 			a.Logger.Info("queued textbook fit tasks", "count", queued)
+		}
+		if queued, err := a.scanCourseFits(ctx, "auto", false); err != nil {
+			if ctx.Err() == nil {
+				a.Logger.Error("scan course fits", "error", err)
+			}
+		} else if queued > 0 {
+			a.Logger.Info("queued course fit tasks", "count", queued)
 		}
 		timer.Reset(aiScanInterval)
 	}

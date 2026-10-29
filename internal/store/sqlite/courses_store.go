@@ -114,6 +114,10 @@ func courseWhere(search string, hidePE bool) (string, []any) {
 	if hidePE {
 		clauses = append(clauses, "NOT "+peCoursePredicate)
 	}
+	// One row per course group: only the group's primary code is listed.
+	clauses = append(clauses, `NOT EXISTS (
+		SELECT 1 FROM course_group_codes gc JOIN course_groups g ON g.id = gc.group_id
+		WHERE gc.code = c.code AND gc.code <> g.primary_code)`)
 	if len(clauses) == 0 {
 		return "", nil
 	}
@@ -167,6 +171,24 @@ func (s *Store) CourseCodeExists(ctx context.Context, code string) (bool, error)
 		return false, err
 	}
 	return true, nil
+}
+
+// ListAllCourses returns every course row, used by the fitting scan.
+func (s *Store) ListAllCourses(ctx context.Context) ([]Course, error) {
+	rows, err := s.DB.QueryContext(ctx, "SELECT "+courseColumns+" FROM courses c ORDER BY c.name ASC, c.code ASC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]Course, 0)
+	for rows.Next() {
+		item, scanErr := scanCourse(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
 }
 
 func (s *Store) GetCourse(ctx context.Context, id string) (Course, error) {
@@ -255,10 +277,21 @@ func (s *Store) RenameCourseCode(ctx context.Context, oldCode, newCode string, n
 		`UPDATE resources SET course_code = ?, updated_at = ? WHERE course_code = ?`,
 		`UPDATE question_banks SET course_code = ?, updated_at = ? WHERE course_code = ?`,
 		`UPDATE resource_submissions SET course_code = ?, updated_at = ? WHERE course_code = ?`,
+		`UPDATE course_contexts SET course_code = ? WHERE course_code = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement, newCode, stamp, oldCode); err != nil {
 			return err
 		}
+	}
+	// Keep the course group pointing at the new number.
+	if _, err := tx.ExecContext(ctx, `UPDATE course_group_codes SET code = ? WHERE code = ?`, newCode, oldCode); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE course_groups SET primary_code = ? WHERE primary_code = ?`, newCode, oldCode); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE course_fit_tasks SET items_json = REPLACE(items_json, ?, ?)`, `"code":"`+oldCode+`"`, `"code":"`+newCode+`"`); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

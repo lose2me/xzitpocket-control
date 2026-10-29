@@ -62,7 +62,7 @@ func resourceOrderBy(sort, order string) string {
 	return column + " " + direction + ", r.id"
 }
 
-func resourceWhere(search, courseCode string, archived bool) (string, []any) {
+func resourceWhere(search string, courseCodes []string, archived bool) (string, []any) {
 	clauses := make([]string, 0, 3)
 	args := make([]any, 0, 4)
 	if archived {
@@ -75,9 +75,22 @@ func resourceWhere(search, courseCode string, archived bool) (string, []any) {
 		clauses = append(clauses, "(r.name LIKE ? ESCAPE '\\' OR r.tags LIKE ? ESCAPE '\\' OR r.course_code LIKE ? ESCAPE '\\')")
 		args = append(args, like, like, like)
 	}
-	if courseCode = strings.TrimSpace(courseCode); courseCode != "" {
+	codes := make([]string, 0, len(courseCodes))
+	for _, code := range courseCodes {
+		if code = strings.TrimSpace(code); code != "" {
+			codes = append(codes, code)
+		}
+	}
+	if len(codes) == 1 {
 		clauses = append(clauses, "r.course_code = ?")
-		args = append(args, courseCode)
+		args = append(args, codes[0])
+	} else if len(codes) > 1 {
+		placeholders := make([]string, 0, len(codes))
+		for _, code := range codes {
+			placeholders = append(placeholders, "?")
+			args = append(args, code)
+		}
+		clauses = append(clauses, "r.course_code IN ("+strings.Join(placeholders, ",")+")")
 	}
 	if len(clauses) == 0 {
 		return "", nil
@@ -85,7 +98,7 @@ func resourceWhere(search, courseCode string, archived bool) (string, []any) {
 	return " WHERE " + strings.Join(clauses, " AND "), args
 }
 
-func (s *Store) ListResources(ctx context.Context, limit, offset int, search, courseCode, sort, order string, archived bool) ([]Resource, error) {
+func (s *Store) ListResources(ctx context.Context, limit, offset int, search string, courseCodes []string, sort, order string, archived bool) ([]Resource, error) {
 	if limit <= 0 {
 		limit = 50
 	} else if limit > 200 {
@@ -94,7 +107,7 @@ func (s *Store) ListResources(ctx context.Context, limit, offset int, search, co
 	if offset < 0 {
 		offset = 0
 	}
-	where, args := resourceWhere(search, courseCode, archived)
+	where, args := resourceWhere(search, courseCodes, archived)
 	args = append(args, limit, offset)
 	rows, err := s.DB.QueryContext(ctx, "SELECT "+resourceColumns+" FROM resources r"+where+
 		" ORDER BY "+resourceOrderBy(sort, order)+" LIMIT ? OFFSET ?", args...)
@@ -113,8 +126,8 @@ func (s *Store) ListResources(ctx context.Context, limit, offset int, search, co
 	return result, rows.Err()
 }
 
-func (s *Store) CountResources(ctx context.Context, search, courseCode string, archived bool) (int, error) {
-	where, args := resourceWhere(search, courseCode, archived)
+func (s *Store) CountResources(ctx context.Context, search string, courseCodes []string, archived bool) (int, error) {
+	where, args := resourceWhere(search, courseCodes, archived)
 	var count int
 	err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM resources r"+where, args...).Scan(&count)
 	return count, err
