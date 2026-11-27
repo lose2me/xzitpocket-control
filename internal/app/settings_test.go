@@ -26,7 +26,7 @@ func settingsField(t *testing.T, view SettingsView, key string) SettingsFieldVie
 // immediately, secrets are encrypted at rest and never echoed, empty secrets
 // keep the stored value, and invalid input changes nothing.
 func TestUpdateSettingsHotApplies(t *testing.T) {
-	a, store := newCourseApp(t)
+	a, store := newCatalogApp(t)
 	ctx := context.Background()
 
 	view, err := a.UpdateSettings(ctx, SettingsUpdate{Values: map[string]string{

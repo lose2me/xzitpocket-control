@@ -17,7 +17,7 @@ func TestInitSchemaCreatesCurrentSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	for _, table := range []string{"question_banks", "questions", "question_options", "library_cdks", "error_reports", "error_report_ignored_students"} {
+	for _, table := range []string{"question_banks", "questions", "question_options", "library_cdks"} {
 		if err := store.DB.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", table).Scan(&count); err != nil {
 			t.Fatal(err)
 		}

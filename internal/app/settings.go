@@ -11,7 +11,7 @@ import (
 )
 
 // settingSecretPrefix marks values encrypted with CONTROL_ENCRYPTION_KEY. Cloud
-// credentials (and the AI key) must not be readable from a database backup.
+// credentials must not be readable from a database backup.
 const settingSecretPrefix = "enc:v1:"
 
 // SettingsFieldView is one editable runtime setting shown in the console.
@@ -73,6 +73,9 @@ func (a *App) LoadSettings(ctx context.Context) error {
 	}
 	values := make(map[string]string, len(stored))
 	for key, value := range stored {
+		if _, ok := config.SettingSpecByKey(key); !ok {
+			continue
+		}
 		plain, err := a.openSetting(key, value)
 		if err != nil {
 			a.Logger.Warn("stored setting cannot be decrypted; keeping the .env value", "key", key, "error", err)
@@ -124,7 +127,7 @@ func (a *App) SettingsView() SettingsView {
 }
 
 // UpdateSettings validates and persists runtime settings, applies them to the
-// running process (including the AI worker) and writes an audit entry.
+// running process and writes an audit entry.
 func (a *App) UpdateSettings(ctx context.Context, in SettingsUpdate, actor string) (SettingsView, error) {
 	updates, err := a.normalizeSettingsUpdate(in)
 	if err != nil {
@@ -171,14 +174,10 @@ func (a *App) normalizeSettingsUpdate(in SettingsUpdate) (map[string]string, err
 }
 
 // applyRuntimeUpdates persists the given values (encrypting secrets) and swaps
-// the running configuration and the AI snapshot.
+// the running configuration.
 func (a *App) applyRuntimeUpdates(ctx context.Context, updates map[string]string) error {
 	next := a.cfg()
 	if err := config.ApplyRuntime(&next, updates); err != nil {
-		return a.invalidSetting(err.Error())
-	}
-	state, err := aiStateFromConfig(next, a.Logger)
-	if err != nil {
 		return a.invalidSetting(err.Error())
 	}
 	stored := make(map[string]string, len(updates))
@@ -195,8 +194,6 @@ func (a *App) applyRuntimeUpdates(ctx context.Context, updates map[string]string
 	a.cfgMu.Lock()
 	a.Cfg = next
 	a.cfgMu.Unlock()
-	a.aiState.Store(state)
-	a.wakeAIWorker()
 	return nil
 }
 

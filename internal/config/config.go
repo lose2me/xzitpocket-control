@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"xzitpocket-control/internal/ai"
 )
 
 type Config struct {
@@ -31,78 +29,29 @@ type Config struct {
 	RiskLoginWindow      time.Duration
 	RiskLoginCount       int
 	RiskDeviceCount      int
-	// DownloadMinContributions is how many published textbooks/papers a user
-	// must have contributed before the app may download from the resource
-	// centre. Zero disables the requirement.
-	DownloadMinContributions int
-	// HidePECourses drops physical-education courses (course number 3003G… or
-	// name starting with 体育) from the console course list and the app's
-	// resource-centre course list.
-	HidePECourses bool
 
-	// Object storage + CDN used for textbook PDFs and their covers.
+	// Tencent Cloud settings for storage and CDN statistics.
 	COSRegion    string
 	COSBucket    string
 	COSSecretID  string
 	COSSecretKey string
 	// COSWebsiteBucket is the website/APK bucket shown next to the assets bucket.
 	COSWebsiteBucket string
-	CDNDomain        string
-	CDNAuthKey       string
-	CDNURLTTL        time.Duration
 
 	// Tencent Cloud credentials for this host's Lighthouse monitoring.
 	MonitorSecretID  string
 	MonitorSecretKey string
 
-	// AIAnalysis configures the DeepSeek-compatible vision model used to
-	// analyse exam PDFs. The API key is never logged.
-	// Ingest switches. Every report a client sends can be turned off from the
-	// console without shipping a new app build. The zero value accepts, so a
-	// config built by hand keeps ingesting.
-	IngestCourses     IngestSwitch
-	IngestTextbooks   IngestSwitch
-	IngestSubmissions IngestSwitch
-	IngestUserInfo    IngestSwitch
-	IngestEvents      IngestSwitch
-
-	AIAnalysisEnabled bool
-	AIAPIKey          string
-	AIBaseURL         string
-	AIModel           string
-	AIWindows         string
-	AITimezone        string
-	AIRequestTimeout  time.Duration
-	AIMaxAttempts     int
-	AIImageQuality    int
-	AIImageMaxEdge    int
-	AIWorkDir         string
-	AIMathJaxDir      string
-
-	// Prompts are editable runtime settings; empty values fall back to the
-	// built-in templates in the ai package.
-	AIPrecheckSystem      string
-	AIAnalysisSystem      string
-	AIPrecheckInstruction string
-	AIAnalysisInstruction string
-	// AIFit* drive the textbook de-duplication pass. It reuses the analysis
-	// windows and model; the prompts are editable from the console.
-	AIFitEnabled     bool
-	AIFitSystem      string
-	AIFitInstruction string
-	// AICourseFit* drive the course-number de-duplication pass.
-	AICourseFitEnabled     bool
-	AICourseFitSystem      string
-	AICourseFitInstruction string
+	IngestUserInfo IngestSwitch
+	IngestEvents   IngestSwitch
 }
 
 // AdminPages are the console pages that can be granted read/write access.
 var AdminPages = []string{
-	"overview", "users", "devices", "risk", "error-reports", "library",
-	"textbooks", "textbook-submissions", "resources", "resource-submissions",
-	"courses", "share-codes", "app-release", "school-calendar", "audit",
-	"settings-general", "settings-risk", "settings-storage", "settings-cdn",
-	"settings-monitoring", "settings-ai", "settings-ingest",
+	"overview", "users", "devices", "risk", "library",
+	"share-codes", "app-release", "school-calendar", "audit",
+	"settings-general", "settings-risk", "settings-storage",
+	"settings-monitoring", "settings-ingest",
 }
 
 func Load() (Config, error) {
@@ -124,67 +73,27 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		Path:                     configPath,
-		Addr:                     configValue(values, "CONTROL_ADDR", "127.0.0.1:8080"),
-		DBPath:                   dbPath,
-		PublicBaseURL:            strings.TrimRight(configValue(values, "CONTROL_PUBLIC_BASE_URL", "https://con.xuda.live"), "/"),
-		WebDir:                   configValue(values, "CONTROL_WEB_DIR", ""),
-		AdminKey:                 configValue(values, "CONTROL_ADMIN_KEY", "change-me"),
-		EventRetentionDays:       intConfigValue(values, "CONTROL_EVENT_RETENTION_DAYS", 90),
-		AuditRetentionDays:       intConfigValue(values, "CONTROL_AUDIT_RETENTION_DAYS", 30),
-		OverviewScalePercent:     intConfigValue(values, "CONTROL_OVERVIEW_SCALE_PERCENT", 100),
-		RiskLoginWindow:          durationConfigValue(values, "CONTROL_RISK_LOGIN_WINDOW", 10*time.Minute),
-		RiskLoginCount:           intConfigValue(values, "CONTROL_RISK_LOGIN_COUNT", 5),
-		RiskDeviceCount:          intConfigValue(values, "CONTROL_RISK_DEVICE_COUNT", 5),
-		DownloadMinContributions: intConfigValue(values, SettingDownloadMinContributions, 0),
-		HidePECourses:            boolConfigValue(values, SettingHidePECourses, true),
-		COSRegion:                configValue(values, "CONTROL_COS_REGION", ""),
-		COSBucket:                configValue(values, "CONTROL_COS_BUCKET", ""),
-		COSSecretID:              configValue(values, "CONTROL_COS_SECRET_ID", ""),
-		COSSecretKey:             configValue(values, "CONTROL_COS_SECRET_KEY", ""),
-		COSWebsiteBucket:         configValue(values, "CONTROL_COS_WEBSITE_BUCKET", ""),
-		CDNDomain:                strings.TrimRight(configValue(values, "CONTROL_CDN_DOMAIN", ""), "/"),
-		CDNAuthKey:               configValue(values, "CONTROL_CDN_AUTH_KEY", ""),
-		CDNURLTTL:                durationConfigValue(values, "CONTROL_CDN_URL_TTL", 30*time.Minute),
-		MonitorSecretID:          configValue(values, "CONTROL_MONITOR_SECRET_ID", ""),
-		MonitorSecretKey:         configValue(values, "CONTROL_MONITOR_SECRET_KEY", ""),
-		IngestCourses:            ingestSwitch(values, SettingAcceptCourses),
-		IngestTextbooks:          ingestSwitch(values, SettingAcceptTextbooks),
-		IngestSubmissions:        ingestSwitch(values, SettingAcceptSubmissions),
-		IngestUserInfo:           ingestSwitch(values, SettingAcceptUserInfo),
-		IngestEvents:             ingestSwitch(values, SettingAcceptEvents),
-		AIAPIKey:                 strings.TrimSpace(values["CONTROL_AI_API_KEY"]),
-		AIBaseURL:                configValue(values, "CONTROL_AI_BASE_URL", "https://api.deepseek.com/v1"),
-		AIModel:                  configValue(values, "CONTROL_AI_MODEL", "deepseek-flash"),
-		AIWindows:                configValue(values, "CONTROL_AI_WINDOWS", "00:00-08:50,12:00-13:50,18:00-24:00"),
-		AITimezone:               configValue(values, "CONTROL_AI_TIMEZONE", "Asia/Shanghai"),
-		AIRequestTimeout:         durationConfigValue(values, "CONTROL_AI_REQUEST_TIMEOUT", 10*time.Minute),
-		AIMaxAttempts:            intConfigValue(values, "CONTROL_AI_MAX_ATTEMPTS", 3),
-		AIImageQuality:           intConfigValue(values, "CONTROL_AI_IMAGE_QUALITY", 80),
-		AIImageMaxEdge:           intConfigValue(values, "CONTROL_AI_IMAGE_MAX_EDGE", 1600),
-		AIWorkDir:                configValue(values, "CONTROL_AI_WORK_DIR", filepath.Join(filepath.Dir(dbPath), "ai-work")),
-		AIMathJaxDir:             configValue(values, "CONTROL_AI_MATHJAX_DIR", "ai-math"),
-		AIPrecheckSystem:         configValue(values, SettingAIPrecheckSystem, ai.DefaultPrecheckSystem),
-		AIAnalysisSystem:         configValue(values, SettingAIAnalysisSystem, ai.DefaultAnalysisSystem),
-		AIPrecheckInstruction:    configValue(values, SettingAIPrecheckInstruction, ai.DefaultPrecheckInstruction),
-		AIAnalysisInstruction:    configValue(values, SettingAIAnalysisInstruction, ai.DefaultAnalysisInstruction),
-		AIFitEnabled:             boolConfigValue(values, SettingAIFitEnabled, true),
-		AIFitSystem:              configValue(values, SettingAIFitSystem, ai.DefaultFitSystem),
-		AIFitInstruction:         configValue(values, SettingAIFitInstruction, ai.DefaultFitInstruction),
-		AICourseFitEnabled:       boolConfigValue(values, SettingAICourseFitEnabled, true),
-		AICourseFitSystem:        configValue(values, SettingAICourseFitSystem, ai.DefaultCourseFitSystem),
-		AICourseFitInstruction:   configValue(values, SettingAICourseFitInstruction, ai.DefaultCourseFitInstruction),
-	}
-	// AI is enabled whenever a key is configured; there is no separate switch.
-	cfg.AIAnalysisEnabled = strings.TrimSpace(cfg.AIAPIKey) != ""
-	if cfg.AIMaxAttempts < 1 || cfg.AIMaxAttempts > 10 {
-		cfg.AIMaxAttempts = 3
-	}
-	if cfg.AIImageQuality < 10 || cfg.AIImageQuality > 100 {
-		cfg.AIImageQuality = 80
-	}
-	if cfg.AIImageMaxEdge < 320 || cfg.AIImageMaxEdge > 4096 {
-		cfg.AIImageMaxEdge = 1600
+		Path:                 configPath,
+		Addr:                 configValue(values, "CONTROL_ADDR", "127.0.0.1:8080"),
+		DBPath:               dbPath,
+		PublicBaseURL:        strings.TrimRight(configValue(values, "CONTROL_PUBLIC_BASE_URL", "https://con.xuda.live"), "/"),
+		WebDir:               configValue(values, "CONTROL_WEB_DIR", ""),
+		AdminKey:             configValue(values, "CONTROL_ADMIN_KEY", "change-me"),
+		EventRetentionDays:   intConfigValue(values, "CONTROL_EVENT_RETENTION_DAYS", 90),
+		AuditRetentionDays:   intConfigValue(values, "CONTROL_AUDIT_RETENTION_DAYS", 30),
+		OverviewScalePercent: intConfigValue(values, "CONTROL_OVERVIEW_SCALE_PERCENT", 100),
+		RiskLoginWindow:      durationConfigValue(values, "CONTROL_RISK_LOGIN_WINDOW", 10*time.Minute),
+		RiskLoginCount:       intConfigValue(values, "CONTROL_RISK_LOGIN_COUNT", 5),
+		RiskDeviceCount:      intConfigValue(values, "CONTROL_RISK_DEVICE_COUNT", 5),
+		COSRegion:            configValue(values, "CONTROL_COS_REGION", ""),
+		COSBucket:            configValue(values, "CONTROL_COS_BUCKET", ""),
+		COSSecretID:          configValue(values, "CONTROL_COS_SECRET_ID", ""),
+		COSSecretKey:         configValue(values, "CONTROL_COS_SECRET_KEY", ""),
+		COSWebsiteBucket:     configValue(values, "CONTROL_COS_WEBSITE_BUCKET", ""),
+		MonitorSecretID:      configValue(values, "CONTROL_MONITOR_SECRET_ID", ""),
+		MonitorSecretKey:     configValue(values, "CONTROL_MONITOR_SECRET_KEY", ""),
+		IngestUserInfo:       ingestSwitch(values, SettingAcceptUserInfo),
+		IngestEvents:         ingestSwitch(values, SettingAcceptEvents),
 	}
 	if cfg.EventRetentionDays < 1 {
 		cfg.EventRetentionDays = 90
@@ -200,12 +109,6 @@ func Load() (Config, error) {
 	}
 	if cfg.RiskDeviceCount < 1 {
 		cfg.RiskDeviceCount = 5
-	}
-	if cfg.DownloadMinContributions < 0 {
-		cfg.DownloadMinContributions = 0
-	}
-	if cfg.DownloadMinContributions > 100000 {
-		cfg.DownloadMinContributions = 100000
 	}
 
 	cfg.TokenPepper, err = secret(values, "CONTROL_TOKEN_PEPPER")
@@ -478,14 +381,6 @@ func ingestSwitch(values map[string]string, key string) IngestSwitch {
 		return IngestSwitch{}
 	}
 	return IngestSwitch{Disabled: !value}
-}
-
-func boolConfigValue(values map[string]string, key string, fallback bool) bool {
-	value, err := strconv.ParseBool(strings.TrimSpace(values[key]))
-	if err != nil {
-		return fallback
-	}
-	return value
 }
 
 func intConfigValue(values map[string]string, key string, fallback int) int {

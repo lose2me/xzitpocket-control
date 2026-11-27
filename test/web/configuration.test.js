@@ -11,10 +11,10 @@ const calendar = {
 };
 const groups = [
   { key: 'general', label: '常规', fields: [{ key: 'CONTROL_OVERVIEW_SCALE_PERCENT', kind: 'number', value: '100' }, {key:'TITLE',kind:'string',value:'标题'}] },
-  { key: 'ai', label: 'AI', fields: [
-    {key:'ENABLED',kind:'bool',value:'true'}, {key:'TOKEN',kind:'secret',set:true},
-    {key:'PROMPT',kind:'text',value:'提示词'}, {key:'SECOND',kind:'text'},
+  { key: 'storage', label: '对象存储', fields: [
+    {key:'BUCKET',kind:'string',value:'old-bucket'}, {key:'TOKEN',kind:'secret',set:true},
   ] },
+  { key: 'ingest', label: '接收开关', fields: [{key:'ENABLED',kind:'bool',value:'true'}] },
 ];
 const response = ({url,method,body}) => {
   if (url.endsWith('/me')) return {body:{permissions:'*=rw'}};
@@ -36,11 +36,11 @@ it('validates administrator keys and module grants, creates and updates independ
   await h.vm.saveAdmin();
   expect(h.vm.error).toContain('权限');
   h.vm.adminPermsForm['school-calendar']='r';
-  h.vm.adminPermsForm['settings-ai']='rw';
+  h.vm.adminPermsForm['settings-storage']='rw';
   await h.vm.saveAdmin();
   const post=h.requests.find(r=>r.method==='POST');
-  expect(JSON.parse(post.body).permissions).toBe('school-calendar=r,settings-ai=rw');
-  h.vm.editAdmin({raw:{id:'a/1',permissions:'school-calendar=rw,settings-ai=r,invalid'}});
+  expect(JSON.parse(post.body).permissions).toBe('school-calendar=r,settings-storage=rw');
+  h.vm.editAdmin({raw:{id:'a/1',permissions:'school-calendar=rw,settings-storage=r,invalid'}});
   expect(h.vm.adminPermsForm['school-calendar']).toBe('rw');
   await h.vm.saveAdmin();
   expect(h.requests.find(r=>r.method==='PUT').url).toContain('a%2F1');
@@ -51,29 +51,24 @@ it('validates administrator keys and module grants, creates and updates independ
 it('loads settings and saves only editable fields in the selected group, preserving hidden secrets', async () => {
   h = await consoleHarness({path:'/web-config',respond:response});
   expect(h.vm.settingTabLabel).toBe('常规');
-  expect(h.vm.aiPromptSettingFields.map(f=>f.key)).toEqual(['PROMPT','SECOND']);
-  expect(h.vm.aiPromptSettingField.key).toBe('PROMPT');
-  h.vm.aiPromptSettingTab='SECOND';
-  expect(h.vm.aiPromptSettingField.key).toBe('SECOND');
-  expect(h.vm.canWriteSettingGroup('ai')).toBe(true);
+  expect(h.vm.canWriteSettingGroup('storage')).toBe(true);
   expect(h.vm.canWriteSettingGroup('unknown')).toBe(false);
-  expect(h.vm.settingGroupIcon('ai')).toContain('file-search');
+  expect(h.vm.settingGroupIcon('storage')).toContain('cloud');
   expect(h.vm.settingGroupIcon('unknown')).toContain('cog');
-  h.vm.settingTab='ai';
-  h.vm.settingsForm.PROMPT.value='  new prompt  ';
-  h.vm.settingsForm.SECOND.value=null;
+  h.vm.settingTab='storage';
+  h.vm.settingsForm.BUCKET.value='  new-bucket  ';
   await h.vm.saveSettings();
-  expect(JSON.parse(h.requests.findLast(r=>r.method==='PUT').body)).toEqual({values:{ENABLED:'true',PROMPT:'new prompt',SECOND:''}});
+  expect(JSON.parse(h.requests.findLast(r=>r.method==='PUT').body)).toEqual({values:{BUCKET:'new-bucket'}});
   h.vm.settingsForm.TOKEN.value=' secret ';
+  await h.vm.saveSettings();
+  expect(JSON.parse(h.requests.findLast(r=>r.method==='PUT').body).values).toMatchObject({TOKEN:'secret'});
+  h.vm.settingTab='ingest';
   h.vm.settingsForm.ENABLED.value=false;
   await h.vm.saveSettings();
-  expect(JSON.parse(h.requests.findLast(r=>r.method==='PUT').body).values).toMatchObject({TOKEN:'secret',ENABLED:'false'});
-  h.respond(({url})=>({body:url.endsWith('/me')?{permissions:'settings-ai=r'}:{groups}}));
-  await h.vm.load(); // reload configuration, then refresh identity by remounting separately below
+  expect(JSON.parse(h.requests.findLast(r=>r.method==='PUT').body)).toEqual({values:{ENABLED:'false'}});
   h.respond(()=>({body:{}}));
   await h.vm.loadSettings();
   expect(h.vm.settingTabLabel).toBe('运行配置');
-  expect(h.vm.aiPromptSettingField).toBeNull();
 });
 
 it.each([['saveRelease','releaseForm','releaseConfig'],['saveReleaseTest','releaseTestForm','releaseTestConfig']])('validates and saves release configuration through %s',async(action,form,config)=>{

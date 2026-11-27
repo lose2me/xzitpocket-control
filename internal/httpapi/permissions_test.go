@@ -17,7 +17,7 @@ func limitedAdminHeaders(t *testing.T, baseURL, superToken, permissions string) 
 
 func TestIndependentAdminModules(t *testing.T) {
 	ts, _, superToken := newAdminServer(t)
-	headers := limitedAdminHeaders(t, ts.URL, superToken, "school-calendar=r,app-release=rw,textbook-submissions=rw,resources=r")
+	headers := limitedAdminHeaders(t, ts.URL, superToken, "school-calendar=r,app-release=rw")
 	for _, tc := range []struct {
 		path, method string
 		status       int
@@ -27,13 +27,7 @@ func TestIndependentAdminModules(t *testing.T) {
 		{"/admin/school-calendar/exceptions", http.MethodPut, http.StatusForbidden},
 		{"/admin/school-calendar/exceptions", http.MethodDelete, http.StatusForbidden},
 		{"/admin/app/release", http.MethodPut, http.StatusOK},
-		{"/admin/textbook-submissions", http.MethodGet, http.StatusOK},
-		{"/admin/textbooks", http.MethodPost, http.StatusForbidden},
-		{"/admin/resource-submissions", http.MethodGet, http.StatusForbidden},
-		{"/admin/resources", http.MethodGet, http.StatusOK},
-		{"/admin/resources", http.MethodPost, http.StatusForbidden},
-		{"/admin/courses", http.MethodGet, http.StatusOK},
-		{"/admin/courses", http.MethodPost, http.StatusForbidden},
+		{"/admin/question-banks", http.MethodPost, http.StatusForbidden},
 		{"/admin/admins", http.MethodGet, http.StatusForbidden},
 		{"/admin/admins", http.MethodPost, http.StatusForbidden},
 		{"/admin/admins/other", http.MethodDelete, http.StatusForbidden},
@@ -51,7 +45,7 @@ func TestIndependentAdminModules(t *testing.T) {
 
 func TestSettingsPermissionsFilterAndRejectMixedWrites(t *testing.T) {
 	ts, _, superToken := newAdminServer(t)
-	headers := limitedAdminHeaders(t, ts.URL, superToken, "settings-general=rw,settings-ai=r")
+	headers := limitedAdminHeaders(t, ts.URL, superToken, "settings-general=rw,settings-storage=r")
 	read := func() map[string]map[string]any {
 		out := requestWithHeaders(t, ts.URL+"/api/v1/admin/settings", http.MethodGet, nil, headers)
 		fields := map[string]map[string]any{}
@@ -64,13 +58,13 @@ func TestSettingsPermissionsFilterAndRejectMixedWrites(t *testing.T) {
 		return fields
 	}
 	fields := read()
-	if fields["CONTROL_AI_MODEL"] == nil || fields["CONTROL_EVENT_RETENTION_DAYS"] == nil || fields["CONTROL_COS_BUCKET"] != nil || fields["CONTROL_OVERVIEW_SCALE_PERCENT"] != nil {
+	if fields["CONTROL_COS_BUCKET"] == nil || fields["CONTROL_EVENT_RETENTION_DAYS"] == nil || fields["CONTROL_MONITOR_SECRET_ID"] != nil || fields["CONTROL_OVERVIEW_SCALE_PERCENT"] != nil {
 		t.Fatalf("settings not filtered by module: %#v", fields)
 	}
 	before := fields["CONTROL_EVENT_RETENTION_DAYS"]["value"]
 	for _, body := range []map[string]any{
-		{"values": map[string]string{"CONTROL_EVENT_RETENTION_DAYS": "45", "CONTROL_AI_MODEL": "unauthorized"}},
-		{"values": map[string]string{"CONTROL_EVENT_RETENTION_DAYS": "45"}, "clear": []string{"CONTROL_AI_API_KEY"}},
+		{"values": map[string]string{"CONTROL_EVENT_RETENTION_DAYS": "45", "CONTROL_COS_BUCKET": "unauthorized"}},
+		{"values": map[string]string{"CONTROL_EVENT_RETENTION_DAYS": "45"}, "clear": []string{"CONTROL_COS_SECRET_KEY"}},
 		{"values": map[string]string{"CONTROL_OVERVIEW_SCALE_PERCENT": "200"}},
 		{"values": map[string]string{"unknown": "1"}},
 	} {

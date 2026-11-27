@@ -53,7 +53,6 @@ func TestServerStartsServesAndShutsDown(t *testing.T) {
 
 	cmd := exec.Command(binary)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CONTROL_AI_WORK_DIR="+filepath.Join(dir, "ai-work"))
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

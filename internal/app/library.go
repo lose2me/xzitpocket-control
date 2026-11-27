@@ -428,3 +428,31 @@ func (a *App) DeleteQuestionBank(ctx context.Context, id, actor string) error {
 	_ = a.Store.AddAudit(ctx, actor, "question_bank_delete", "question_bank", id, "{}", time.Now().UTC())
 	return nil
 }
+
+func normalizeCourseAssociations(codes []string) ([]string, bool) {
+	result := make([]string, 0, len(codes))
+	seen := make(map[string]bool, len(codes))
+	add := func(code string) bool {
+		code = strings.TrimSpace(code)
+		if code == "" {
+			return true
+		}
+		if len(code) > 64 || strings.ContainsAny(code, "\r\n\x00") {
+			return false
+		}
+		if !seen[code] {
+			seen[code] = true
+			result = append(result, code)
+		}
+		return true
+	}
+	for _, code := range codes {
+		if !add(code) {
+			return nil, false
+		}
+	}
+	if len(result) > 20 {
+		return nil, false
+	}
+	return result, true
+}

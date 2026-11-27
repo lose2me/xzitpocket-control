@@ -95,26 +95,9 @@ func newRequestID() string {
 	return "req_" + base64.RawURLEncoding.EncodeToString(b)
 }
 
-// identityFreePaths are the mutating calls a client needs before it can report
-// an identity at all. App builds older than 2.2.0 cannot send X-Student-ID on
-// them; gating these would lock every such install out of sign-in, token
-// refresh and telemetry for good instead of letting it upgrade.
-var identityFreePaths = map[string]bool{
-	"/devices/register": true,
-	"/telemetry/events": true,
-	"/error-reports":    true,
-}
-
-// requiresReportingStudent reports whether a mutating API call must carry a
-// valid X-Student-ID header.
+// Older clients can still sign in and send telemetry without X-Student-ID.
 func requiresReportingStudent(method, path string) bool {
-	if method == http.MethodGet || method == http.MethodHead {
-		return false
-	}
-	if strings.HasPrefix(path, "/admin/") || strings.HasPrefix(path, "/auth/") {
-		return false
-	}
-	return !identityFreePaths[path]
+	return method == http.MethodPost && (path == "/share-codes" || path == "/library/cdks/redeem")
 }
 
 func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
@@ -140,10 +123,6 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		page, write := adminPageFor(path, r.Method)
 		allowed := principal.Admin.Allows(page, write)
-		// Content editors use the shared catalogue to choose associations.
-		if path == "/admin/courses" && !write {
-			allowed = allowed || principal.Admin.Allows("textbooks", false) || principal.Admin.Allows("resources", false) || principal.Admin.Allows("library", false)
-		}
 		if !allowed {
 			writeError(w, r, app.Err("forbidden", "无权访问", http.StatusForbidden))
 			return
@@ -185,18 +164,6 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		s.myDevices(w, r)
 	case r.Method == http.MethodPost && path == "/telemetry/events":
 		s.telemetry(w, r)
-	case r.Method == http.MethodPost && path == "/error-reports":
-		if !s.allow(r, "error-report", 120, time.Minute) {
-			writeError(w, r, app.Err("rate_limited", "请求过于频繁", http.StatusTooManyRequests))
-			return
-		}
-		s.errorReport(w, r)
-	case r.Method == http.MethodPost && path == "/courses":
-		if !s.allow(r, "course-upload", 120, time.Minute) {
-			writeError(w, r, app.Err("rate_limited", "请求过于频繁", http.StatusTooManyRequests))
-			return
-		}
-		s.courseUpload(w, r)
 	case r.Method == http.MethodPost && path == "/share-codes":
 		if !s.allow(r, "share-code-create", 30, time.Hour) {
 			writeError(w, r, app.Err("rate_limited", "请求过于频繁", http.StatusTooManyRequests))
@@ -217,32 +184,6 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		s.configVersions(w, r)
 	case r.Method == http.MethodGet && path == "/school-calendar":
 		s.schoolCalendar(w, r)
-	case r.Method == http.MethodGet && path == "/resource-center/courses":
-		s.userResourceCourses(w, r)
-	case r.Method == http.MethodGet && path == "/resource-center/upload-stats":
-		s.userUploadStats(w, r)
-	case r.Method == http.MethodGet && path == "/resource-center/upload-textbooks":
-		s.userUploadTextbooks(w, r)
-	case r.Method == http.MethodPost && path == "/resource-center/submissions":
-		if !s.allow(r, "resource-submission", 30, time.Hour) {
-			writeError(w, r, app.Err("rate_limited", "请求过于频繁", http.StatusTooManyRequests))
-			return
-		}
-		s.userSubmissionTicket(w, r)
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "complete", "resource-center", "submissions"):
-		s.userSubmissionComplete(w, r, segment(path, 2))
-	case r.Method == http.MethodDelete && pathMatchesID(path, "resource-center", "submissions"):
-		s.userSubmissionAbort(w, r, segment(path, 2))
-	case r.Method == http.MethodGet && path == "/resources":
-		s.userCourseResources(w, r)
-	case r.Method == http.MethodGet && path == "/textbooks":
-		s.userCourseTextbooks(w, r)
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "ai", "resources"):
-		s.userResourceAI(w, r, segment(path, 1))
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "url", "resources"):
-		s.userResourceURL(w, r, segment(path, 1))
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "url", "textbooks"):
-		s.userTextbookURL(w, r, segment(path, 1))
 	case r.Method == http.MethodGet && path == "/question-banks":
 		s.questionBanks(w, r)
 	case r.Method == http.MethodGet && pathMatchesID(path, "question-banks"):
@@ -305,12 +246,6 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminRiskAcknowledge(w, r, segment(path, 2))
 	case r.Method == http.MethodGet && path == "/admin/audit":
 		s.adminAudit(w, r)
-	case r.Method == http.MethodGet && path == "/admin/error-reports":
-		s.adminErrorReports(w, r)
-	case r.Method == http.MethodDelete && path == "/admin/error-reports":
-		s.adminErrorReportsClear(w, r)
-	case r.Method == http.MethodPatch && pathMatchesID(path, "admin", "error-reports"):
-		s.adminErrorReportStudentIgnored(w, r, segment(path, 2))
 	case r.Method == http.MethodGet && path == "/admin/app/release":
 		s.adminAppRelease(w, r)
 	case r.Method == http.MethodPut && path == "/admin/app/release":
@@ -361,108 +296,6 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		s.adminShareCodeDetail(w, r, segment(path, 2))
 	case r.Method == http.MethodDelete && pathMatchesID(path, "admin", "share-codes"):
 		s.adminDeleteShareCode(w, r, segment(path, 2))
-	case r.Method == http.MethodGet && path == "/admin/textbooks":
-		s.adminTextbooks(w, r)
-	case r.Method == http.MethodPost && path == "/admin/textbooks":
-		s.adminTextbookCreate(w, r)
-	case r.Method == http.MethodPut && pathMatchesID(path, "admin", "textbooks"):
-		s.adminTextbookUpdate(w, r, segment(path, 2))
-	case r.Method == http.MethodDelete && pathMatchesID(path, "admin", "textbooks"):
-		s.adminTextbookDelete(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "archive", "admin", "textbooks"):
-		s.adminTextbookArchive(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "restore", "admin", "textbooks"):
-		s.adminTextbookRestore(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "pdf", "admin", "textbooks"):
-		s.adminTextbookUploadPdf(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "cover", "admin", "textbooks"):
-		s.adminTextbookUploadCover(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "contributor", "admin", "textbooks"):
-		s.adminTextbookContributor(w, r, segment(path, 2))
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "resource-url", "admin", "textbooks"):
-		s.adminTextbookResourceURL(w, r, segment(path, 2))
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "download", "admin", "textbooks"):
-		s.adminTextbookDownload(w, r, segment(path, 2))
-	case r.Method == http.MethodGet && path == "/admin/textbook-submissions":
-		s.adminSubmissions(w, r, "textbook")
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "reject", "admin", "textbook-submissions"):
-		s.adminSubmissionReject(w, r, "textbook", segment(path, 2))
-	case r.Method == http.MethodDelete && pathMatchesIDSuffix(path, "file", "admin", "textbook-submissions"):
-		s.adminSubmissionFileDelete(w, r, "textbook", segment(path, 2))
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "resource-url", "admin", "textbook-submissions"):
-		s.adminSubmissionResourceURL(w, r, "textbook", segment(path, 2))
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "download", "admin", "textbook-submissions"):
-		s.adminSubmissionDownload(w, r, "textbook", segment(path, 2))
-	case r.Method == http.MethodGet && path == "/admin/resource-submissions":
-		s.adminSubmissions(w, r, "resource")
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "reject", "admin", "resource-submissions"):
-		s.adminSubmissionReject(w, r, "resource", segment(path, 2))
-	case r.Method == http.MethodDelete && pathMatchesIDSuffix(path, "file", "admin", "resource-submissions"):
-		s.adminSubmissionFileDelete(w, r, "resource", segment(path, 2))
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "resource-url", "admin", "resource-submissions"):
-		s.adminSubmissionResourceURL(w, r, "resource", segment(path, 2))
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "download", "admin", "resource-submissions"):
-		s.adminSubmissionDownload(w, r, "resource", segment(path, 2))
-	case r.Method == http.MethodGet && path == "/admin/resources":
-		s.adminResources(w, r)
-	case r.Method == http.MethodPost && path == "/admin/resources/upload":
-		s.adminResourceUpload(w, r)
-	case r.Method == http.MethodDelete && pathMatchesID(path, "admin", "resources"):
-		s.adminResourceDelete(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "archive", "admin", "resources"):
-		s.adminResourceArchive(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "restore", "admin", "resources"):
-		s.adminResourceRestore(w, r, segment(path, 2))
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "resource-url", "admin", "resources"):
-		s.adminResourceResourceURL(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "manual-analysis", "admin", "resources"):
-		s.adminResourceManualAnalysis(w, r, segment(path, 2))
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "download", "admin", "resources"):
-		s.adminResourceDownload(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "contributor", "admin", "resources"):
-		s.adminResourceContributor(w, r, segment(path, 2))
-	case r.Method == http.MethodGet && path == "/admin/ai-analyses":
-		s.adminAITasks(w, r)
-	case r.Method == http.MethodPost && path == "/admin/ai-analyses":
-		s.adminAIEnqueue(w, r)
-	case r.Method == http.MethodGet && pathMatchesIDSuffix(path, "download", "admin", "ai-analyses"):
-		s.adminAITaskDownload(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "retry", "admin", "ai-analyses"):
-		s.adminAITaskRetry(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "cancel", "admin", "ai-analyses"):
-		s.adminAITaskCancel(w, r, segment(path, 2))
-	case r.Method == http.MethodGet && pathMatchesID(path, "admin", "ai-analyses"):
-		s.adminAITaskDetail(w, r, segment(path, 2))
-	case r.Method == http.MethodGet && path == "/admin/textbook-fits":
-		s.adminTextbookFits(w, r)
-	case r.Method == http.MethodPost && path == "/admin/textbook-fits":
-		s.adminTextbookFitScan(w, r)
-	case r.Method == http.MethodGet && pathMatchesID(path, "admin", "textbook-fits"):
-		s.adminTextbookFit(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "retry", "admin", "textbook-fits"):
-		s.adminTextbookFitRetry(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "cancel", "admin", "textbook-fits"):
-		s.adminTextbookFitCancel(w, r, segment(path, 2))
-	case r.Method == http.MethodGet && path == "/admin/course-fits":
-		s.adminCourseFits(w, r)
-	case r.Method == http.MethodPost && path == "/admin/course-fits":
-		s.adminCourseFitScan(w, r)
-	case r.Method == http.MethodGet && pathMatchesID(path, "admin", "course-fits"):
-		s.adminCourseFit(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "retry", "admin", "course-fits"):
-		s.adminCourseFitRetry(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && pathMatchesIDSuffix(path, "cancel", "admin", "course-fits"):
-		s.adminCourseFitCancel(w, r, segment(path, 2))
-	case r.Method == http.MethodPost && path == "/admin/course-fits/run":
-		s.adminCourseFitRun(w, r)
-	case r.Method == http.MethodGet && path == "/admin/courses":
-		s.adminCourses(w, r)
-	case r.Method == http.MethodPost && path == "/admin/courses":
-		s.adminCourseCreate(w, r)
-	case r.Method == http.MethodPut && pathMatchesID(path, "admin", "courses"):
-		s.adminCourseUpdate(w, r, segment(path, 2))
-	case r.Method == http.MethodDelete && pathMatchesID(path, "admin", "courses"):
-		s.adminCourseDelete(w, r, segment(path, 2))
 	default:
 		writeError(w, r, app.Err("not_found", "接口不存在", http.StatusNotFound))
 	}
@@ -707,26 +540,9 @@ func adminPageFor(path, method string) (string, bool) {
 		return "devices", write
 	case path == "/admin/risk-events" || strings.HasPrefix(path, "/admin/risk-events/"):
 		return "risk", write
-	case path == "/admin/error-reports" || strings.HasPrefix(path, "/admin/error-reports/"):
-		return "error-reports", write
 	case path == "/admin/question-banks" || strings.HasPrefix(path, "/admin/question-banks/") ||
 		path == "/admin/library-cdks" || strings.HasPrefix(path, "/admin/library-cdks/"):
 		return "library", write
-	case path == "/admin/textbooks" || strings.HasPrefix(path, "/admin/textbooks/"):
-		return "textbooks", write
-	case path == "/admin/textbook-fits" || strings.HasPrefix(path, "/admin/textbook-fits/"):
-		return "textbooks", write
-	case path == "/admin/textbook-submissions" || strings.HasPrefix(path, "/admin/textbook-submissions/"):
-		return "textbook-submissions", write
-	case path == "/admin/resources" || strings.HasPrefix(path, "/admin/resources/") ||
-		path == "/admin/ai-analyses" || strings.HasPrefix(path, "/admin/ai-analyses/"):
-		return "resources", write
-	case path == "/admin/resource-submissions" || strings.HasPrefix(path, "/admin/resource-submissions/"):
-		return "resource-submissions", write
-	case path == "/admin/courses" || strings.HasPrefix(path, "/admin/courses/"):
-		return "courses", write
-	case path == "/admin/course-fits" || strings.HasPrefix(path, "/admin/course-fits/"):
-		return "courses", write
 	case path == "/admin/share-codes" || strings.HasPrefix(path, "/admin/share-codes/"):
 		return "share-codes", write
 	case path == "/admin/app/release" || path == "/admin/app/release-test":

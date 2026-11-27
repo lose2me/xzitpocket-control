@@ -35,23 +35,6 @@ jobs:
           node-version: '22'
           cache: npm
 
-      # The AI analysis tests exercise real PDF extraction and report
-      # rendering. They must run here instead of being skipped, so install the
-      # tools and install the MathJax dependency from its lockfile.
-      - name: Install AI analysis tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            poppler-utils webp weasyprint fonts-noto-cjk
-          npm ci --prefix ai-math
-
-      - name: Verify AI analysis tools
-        run: |
-          for binary in pdftohtml cwebp weasyprint node; do
-            command -v "$binary" >/dev/null || { echo "missing $binary"; exit 1; }
-          done
-          node -e "require('./ai-math/node_modules/mathjax-full/js/mathjax.js')"
-
       - name: Vet
         run: go vet ./...
 

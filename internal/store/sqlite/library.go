@@ -833,3 +833,20 @@ func nullableMillis(value *time.Time) any {
 	}
 	return millis(*value)
 }
+
+func normalizeCourseCodes(input []string) []string {
+	codes := make([]string, 0, len(input))
+	seen := make(map[string]bool, len(input))
+	add := func(code string) {
+		code = strings.TrimSpace(code)
+		if code == "" || seen[code] {
+			return
+		}
+		seen[code] = true
+		codes = append(codes, code)
+	}
+	for _, code := range input {
+		add(code)
+	}
+	return codes
+}

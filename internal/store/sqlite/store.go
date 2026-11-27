@@ -53,8 +53,7 @@ func (s *Store) Close() error {
 	return s.DB.Close()
 }
 
-// InitSchema creates the current schema. App and control are deployed together
-// with a fresh database; historical schema conversion is intentionally absent.
+// InitSchema creates the current schema and removes retired schema elements.
 func (s *Store) InitSchema(ctx context.Context) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -67,7 +66,13 @@ func (s *Store) InitSchema(ctx context.Context) error {
 	if err := dropLegacyColumns(ctx, tx); err != nil {
 		return err
 	}
-	if err := initResourceRevisionTriggers(ctx, tx); err != nil {
+	if _, err := tx.ExecContext(ctx, `
+		DROP TABLE IF EXISTS error_reports;
+		DROP TABLE IF EXISTS error_report_ignored_students;
+	`); err != nil {
+		return fmt.Errorf("remove legacy error reporting tables: %w", err)
+	}
+	if err := dropResourceRevisionTriggers(ctx, tx); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -93,6 +98,17 @@ func dropLegacyColumns(ctx context.Context, tx *sql.Tx) error {
 	}
 	if _, err := tx.ExecContext(ctx, `ALTER TABLE share_codes DROP COLUMN expires_at`); err != nil {
 		return fmt.Errorf("drop legacy share code expiry: %w", err)
+	}
+	return nil
+}
+
+func dropResourceRevisionTriggers(ctx context.Context, tx *sql.Tx) error {
+	for _, table := range []string{"courses", "resources", "textbooks", "textbook_courses", "question_banks", "question_bank_courses", "resource_ai_tasks"} {
+		for _, event := range []string{"INSERT", "UPDATE", "DELETE"} {
+			if _, err := tx.ExecContext(ctx, "DROP TRIGGER IF EXISTS revision_"+table+"_"+event); err != nil {
+				return fmt.Errorf("remove resource revision trigger: %w", err)
+			}
+		}
 	}
 	return nil
 }

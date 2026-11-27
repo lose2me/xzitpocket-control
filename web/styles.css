@@ -272,77 +272,6 @@ body {
   font-size: 0.78rem;
 }
 
-.prompt-preview textarea {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.prompt-render {
-  max-height: 64vh;
-  overflow: auto;
-  padding-right: 4px;
-}
-
-.prompt-call {
-  margin-bottom: 20px;
-}
-
-.prompt-message {
-  border-left: 4px solid #d8e4e0;
-  padding: 8px 10px;
-  margin: 10px 0;
-}
-
-.prompt-message-role {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 0;
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  margin-bottom: 6px;
-  background: rgba(0, 0, 0, 0.06);
-}
-
-.prompt-role-system {
-  border-left-color: #7c3aed;
-  background: #f5f3ff;
-}
-
-.prompt-role-system .prompt-message-role {
-  color: #5b21b6;
-  background: #ede9fe;
-}
-
-.prompt-role-user {
-  border-left-color: #176b4d;
-  background: #f0f8f5;
-}
-
-.prompt-role-user .prompt-message-role {
-  color: #14533d;
-  background: #dcf1e8;
-}
-
-.prompt-role-assistant {
-  border-left-color: #287ca8;
-  background: #f0f7fb;
-}
-
-.prompt-role-assistant .prompt-message-role {
-  color: #1d5f80;
-  background: #dceef7;
-}
-
-.prompt-message-content {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  font-size: 0.82rem;
-  line-height: 1.55;
-}
-
 .table-ellipsis {
   display: block;
   max-width: 240px;
@@ -517,38 +446,6 @@ body {
   .admin-table .v-data-table__td {
     padding-inline: clamp(12px, 1.25vw, 24px) !important;
   }
-}
-
-/* Textbook PDF preview + generated cover (server console). */
-.pdf-page-field { max-width: 140px; }
-.pdf-preview {
-  display: block;
-  width: 100%;
-  max-height: 360px;
-  object-fit: contain;
-  margin-top: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  border-radius: 8px;
-  background: #f4f7f8;
-}
-.cover-preview {
-  display: block;
-  max-width: 180px;
-  max-height: 240px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  border-radius: 8px;
-}
-
-/* Drag-and-drop PDF upload zone */
-.upload-drop {
-  border: 1px dashed #c2ccd1;
-  border-radius: 8px;
-  padding: 4px;
-  transition: border-color .15s ease, background-color .15s ease;
-}
-.upload-drop:hover {
-  border-color: #176b4d;
-  background: rgba(23, 107, 77, 0.03);
 }
 
 /* Smaller meta text used on the overview CDN card. */

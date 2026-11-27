@@ -10,11 +10,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"xzitpocket-control/internal/ai"
-	"xzitpocket-control/internal/cloud"
 	"xzitpocket-control/internal/config"
 	controlcrypto "xzitpocket-control/internal/crypto"
 	"xzitpocket-control/internal/store/sqlite"
@@ -46,10 +43,6 @@ type App struct {
 	Logger *slog.Logger
 	cfgMu  sync.RWMutex
 
-	// cosClientOverride lets tests point object-storage calls at a stub while
-	// production always builds a client from Cfg.
-	cosClientOverride *cloud.COSClient
-
 	cdnMu    sync.Mutex
 	cdnCache cdnStatsCache
 
@@ -58,21 +51,6 @@ type App struct {
 
 	bucketMu    sync.Mutex
 	bucketCache bucketStatsCache
-
-	// objectSizes caches COS HEAD results. Object keys are content hashes, so a
-	// stored size never changes for a key.
-	objectSizeMu    sync.Mutex
-	objectSizeCache map[string]int64
-
-	// AI exam analysis. The snapshot is replaced as a whole when the settings
-	// change, so readers never see a half-applied configuration.
-	aiState    atomic.Pointer[aiRuntime]
-	aiCancelMu sync.Mutex
-	aiCancel   map[string]context.CancelFunc
-	// courseFitRunning guards the one-shot course fitting run outside the AI
-	// window.
-	courseFitRunning atomic.Bool
-	aiWake           chan struct{}
 }
 
 // cfg returns the current configuration snapshot. Callers must not keep the
@@ -91,21 +69,6 @@ func (a *App) SetConfigForTesting(cfg config.Config) {
 	a.cfgMu.Unlock()
 }
 
-// aiRuntime is the AI worker's view of the runtime settings.
-type aiRuntime struct {
-	model    *ai.Model
-	windows  []ai.Window
-	location *time.Location
-}
-
-// ai returns the current AI snapshot; the zero value means "disabled".
-func (a *App) ai() *aiRuntime {
-	if state := a.aiState.Load(); state != nil {
-		return state
-	}
-	return &aiRuntime{}
-}
-
 func New(cfg config.Config, store *sqlite.Store, logger *slog.Logger) (*App, error) {
 	if logger == nil {
 		logger = slog.Default()
@@ -115,9 +78,6 @@ func New(cfg config.Config, store *sqlite.Store, logger *slog.Logger) (*App, err
 		return nil, err
 	}
 	if err := a.LoadSettings(context.Background()); err != nil {
-		return nil, err
-	}
-	if err := a.initAIAnalysis(); err != nil {
 		return nil, err
 	}
 	return a, nil

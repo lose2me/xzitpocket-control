@@ -2,7 +2,7 @@
 
 ## 1. 定位与边界
 
-control 是 Go + Vue CDN + Vuetify 4 + SQLite 的模块化单体，面向 xzitpocket 提供设备登记、用户会话、活跃统计、风控记录、审计、APP 发布配置、内置文库和教材/课程汇总。
+control 是 Go + Vue CDN + Vuetify 4 + SQLite 的模块化单体，面向 xzitpocket 提供设备登记、用户会话、活跃统计、风控记录、审计、APP 发布配置、内置文库。
 
 OA 登录由 xzitpocket 客户端完成。control 不读取、转发或保存 OA 密码、Cookie、Ticket 或 OA 响应，只接收客户端完成登录后提交的学号、显示名、固定伪名和设备断言。
 
@@ -68,7 +68,7 @@ asserted_at
 
 control 验证设备签名、challenge 一次性使用、学号格式和伪名后，按学号哈希查找或创建用户，绑定当前设备并创建会话。同一学号可在多台设备登录；设备切换账号只撤销该设备在旧账号上的会话。
 
-学院、班级、专业字段即使为空也参与签名。上传与写操作（`/courses`、`/share-codes`、`/library/cdks/redeem`、`/resource-center/submissions*`）须携带 `X-Student-ID`：缺失时返回 `426 client_update_required`（≤2.1.0 的客户端不会带该头，用这条提示升到 2.2.0），格式非法返回 `400 student_id_required`，与会话账号不一致返回 `403`。设备注册、`/auth/*`、遥测与错误上报不设这道门禁——老客户端必须仍能注册、登录、刷新令牌和上报事件，否则一次协议升级就会让整批旧版本永久失联（2026-10-28 事故即为此）。登录资格与断言的请求头须与正文一致（请求头为空时跳过比对）；刷新令牌须与会话绑定账号一致。管理员接口不使用此学号协议。
+学院、班级、专业字段即使为空也参与签名。上传与写操作（`/share-codes`、`/library/cdks/redeem`）须携带 `X-Student-ID`：缺失时返回 `426 client_update_required`（≤2.1.0 的客户端不会带该头，用这条提示升到 2.2.0），格式非法返回 `400 student_id_required`，与会话账号不一致返回 `403`。设备注册、`/auth/*`、遥测不设这道门禁——老客户端必须仍能注册、登录、刷新令牌和上报事件，否则一次协议升级就会让整批旧版本永久失联（2026-10-28 事故即为此）。登录资格与断言的请求头须与正文一致（请求头为空时跳过比对）；刷新令牌须与会话绑定账号一致。管理员接口不使用此学号协议。
 
 伪名固定为 `SHA-256("xzitpocket-control|student|" + student_id)` 的小写十六进制字符串，不带版本号。access token 有效期 15 分钟，refresh token 有效期 30 天，刷新时轮换；数据库只保存 HMAC。
 
@@ -125,43 +125,6 @@ control 验证设备签名、challenge 一次性使用、学号格式和伪名�
 
 管理员通过 `POST /api/v1/admin/library-cdks` 生成 CDK，可用 `count` 批量生成，单次最多 500 个。CDK 明文只在创建响应中返回一次，数据库只保存哈希。首次兑换绑定学号，同一学号重复兑换幂等，其他学号拒绝；同一学号换设备仍可访问。
 
-## 5. 课程与书单采集
-
-客户端登录成功、拉取课表与书单后，把课程数据上报给 control：每门课程一条，按课程编号唯一；课程使用的教材单独成表，通过课程编号关联。上报异步进行，失败只记录日志，不影响客户端功能。
-
-### 5.1 模型
-
-| 表 | 唯一键 | 用途 |
-| --- | --- | --- |
-| `courses` | `code` | 每门课程一条，记录课程名 |
-| `textbooks` | `(name, tags, course_code)` | 每本教材一条，`course_code` 保留首个关联课程 |
-| `textbook_courses` | `(textbook_id, course_code)` | 教材与多个课程编号的关联 |
-
-教材可关联多个课程，完整关联保存在 `textbook_courses`；`textbooks.course_code` 保留第一个用于排序和旧客户端。改动教材的名称/标签不会丢失关联，也可在后台手动改关联课程。课程页的「书籍信息」只读，由关联派生，一本教材会出现在它关联的每个课程下。
-
-### 5.2 端点
-
-| 方法 | 路径 | 认证 |
-| --- | --- | --- |
-| POST | `/api/v1/courses` | 用户会话（课程 + 教材一起上报） |
-| GET/POST | `/api/v1/admin/courses` | 管理员 |
-| GET/PUT/DELETE | `/api/v1/admin/courses/{id}` | 管理员 |
-| GET/POST | `/api/v1/admin/textbooks` | 管理员 |
-| GET/PUT/DELETE | `/api/v1/admin/textbooks/{id}` | 管理员 |
-
-批量上报单次最多 200 条，单批内按课程编号去重；每门课程最多 50 本教材。
-
-### 5.3 唯一性与关联
-
-课程编号唯一，已有课程不覆盖，只补空课程名；教材按 `(name, tags, course_code)` 唯一，已有记录不覆盖。教材可关联多个课程编号，编辑教材信息不会改变关联，管理员可在书单页多选修改关联课程；删除后客户端再次上报会重新收录，不做墓碑。
-
-### 5.4 验收标准
-
-- 课程按 `code` 唯一，教材按 `(name, tags, course_code)` 唯一；
-- 编辑教材信息不丢关联，且可多选修改关联课程；
-- 上报失败不影响客户端课表；
-- 管理后台可搜索、新建、编辑和删除课程与教材记录。
-
 ## 6. 活跃统计、风控与审计
 
 允许事件：`app_start`、`foreground`、`control_login_success`、`logout`、`library_open`、`share_code`、`service_open`。`POST /api/v1/telemetry/events` 接受事件数组；同一设备的 `event_id` 幂等。DAU/WAU/MAU 使用当天及近 7/30 个日历日去重统计，原始事件默认保留 90 天。
@@ -184,10 +147,6 @@ control 验证设备签名、challenge 一次性使用、学号格式和伪名�
 | DELETE | `/admin/risk-events` |
 | GET/POST | `/admin/question-banks` |
 | GET/PUT/DELETE | `/admin/question-banks/{id}` |
-| GET/POST | `/admin/textbooks` |
-| GET/PUT/DELETE | `/admin/textbooks/{id}` |
-| GET/POST | `/admin/courses` |
-| GET/PUT/DELETE | `/admin/courses/{id}` |
 | GET/POST | `/admin/library-cdks` |
 | PATCH | `/admin/library-cdks/{id}` |
 | GET | `/app/release`（公开读取 APP 发布信息） |
@@ -226,18 +185,16 @@ control 验证设备签名、challenge 一次性使用、学号格式和伪名�
 | `CONTROL_ID_PEPPER` | 自动生成 | 学号/IP HMAC（与当前数据库绑定） |
 | `CONTROL_ENCRYPTION_KEY` | 自动生成 | 学号与管理员密钥加密（与当前数据库绑定） |
 | `CONTROL_ADMIN_KEY` | `change-me` | 超管密钥，每次启动同步到 `admin_users` |
-| `CONTROL_AI_WORK_DIR` | `<db 目录>/ai-work` | AI 临时目录 |
-| `CONTROL_AI_MATHJAX_DIR` | `ai-math` | MathJax 渲染目录 |
 
-其余运行配置存在 `app_settings` 表，由后台「WEB 配置」页读写，保存后立即生效（`app.Config.UpdateSettings` → `applyRuntimeUpdates`），不需要重启：对外地址、事件/审计保留天数、概览显示比例、风控阈值、COS/CDN/监控凭证和全部 AI 参数（配置 API Key 即启用 AI，没有单独开关）。AI 的预检系统提示词、预检指令、合并解析系统提示词、解析指令也都是运行配置（`CONTROL_AI_PROMPT_*`），留空则回退到 `internal/ai/prompt.go` 的内置模板。一次解析同时生成精简版（basic）和小学生版（more）两份 PDF。扫描每 10 秒为新试卷入队，并把失败满 30 分钟的任务重新排队，额度不足或服务商故障恢复后会自动重试。
+其余运行配置存在 `app_settings` 表，由后台「WEB 配置」页读写，保存后立即生效（`app.Config.UpdateSettings` → `applyRuntimeUpdates`），不需要重启：对外地址、事件/审计保留天数、概览显示比例、风控阈值、对象存储与主机监控凭证。
 
 - 首次启动时用 `.env` 里的同名值（或默认值）播种 `app_settings`，之后数据库是唯一来源；再改 `.env` 不会覆盖已保存的值。
-- Secret 类配置（COS/CDN/监控凭证、AI API Key）写入前用 `CONTROL_ENCRYPTION_KEY` 加密，前缀 `enc:v1:`；`GET /admin/settings` 只返回 `set: true`，不回显明文。
+- Secret 类配置（对象存储与主机监控凭证）写入前用 `CONTROL_ENCRYPTION_KEY` 加密，前缀 `enc:v1:`；`GET /admin/settings` 只返回 `set: true`，不回显明文。
 - 页面权限复用 `config` 页（读写分离），写操作记录 `audit_logs.settings_update`（只记 key 名）。
 
-侧边栏把配置分成两页：「APP 配置」= APP 发布配置（正式/测试）+ 学校校历；「WEB 配置」= 运行配置（`app_settings`），页内再按「常规 / 风控 / 对象存储 / CDN / 主机监控 / AI 试卷解析」分类用 tab 切换。两页共用同一个 `config` 页面授权，`admin_users.permissions` 中使用 `config=r/rw` 授权。
+侧边栏把配置分成两页：「APP 配置」= APP 发布配置（正式/测试）+ 学校校历；「WEB 配置」= 运行配置（`app_settings`），页内再按「常规 / 风控 / 对象存储 / 主机监控 / 接收开关」分类用 tab 切换。两页共用同一个 `config` 页面授权，`admin_users.permissions` 中使用 `config=r/rw` 授权。
 
-表和索引定义在 `internal/store/sqlite/schema.sql`，资源版本触发器定义在 `resource_center.go`。`InitSchema` 在事务内初始化当前结构，不再迁移或重置历史数据库；两个项目按当前版本配套全新部署。SQLite 开启外键、WAL 和 `busy_timeout=5000`。
+表和索引定义在 internal/store/sqlite/schema.sql。InitSchema 在事务内初始化当前结构并清理退役的触发器。SQLite 开启外键、WAL 和 busy_timeout。
 
 ## 9. 响应式后台
 
@@ -255,7 +212,3 @@ control 验证设备签名、challenge 一次性使用、学号格式和伪名�
 - 管理员可在用户列表直接手动停用用户，停用状态会阻止其会话继续使用；
 - 风控只记录展示；
 - `go test ./...`、`go vet ./...`、`node --check web/app.js` 和 `git diff --check` 通过。
-
-资源中心使用 `resource_revisions` 记录全局及各课程的单调版本，触发器随内容事务更新，跳过无变化的写入和下载计数。响应先读取版本再读取列表，避免把旧列表保存为较新的版本。封面选择首个实际有封面的教材，`cover_version` 由封面地址和该教材更新时间生成，与课程试卷增删解耦；同一封面地址被覆盖上传时，同时刷新所有共享教材。一次 AI 任务生成两份报告，数据库不再保存旧的逐模式任务字段。
-
-教材、试卷列表及其签名下载接口返回 `file_version`，解析结果也携带对应文件版本。版本从不可变文件的存储地址生成，不新增数据库字段，修改名称、标签、封面等元信息不会改变文档版本。app 以资源 ID、格式和文件版本记录下载，以版本区分签名地址缓存；替换后显示“未下载”，保留旧下载文件。签名响应与列表版本不符时刷新列表并提示重试，避免把新文件登记为旧版本。

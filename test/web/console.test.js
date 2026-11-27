@@ -28,15 +28,15 @@ describe('console authentication and permissions', () => {
   it.each([401, 403, 500])('reports HTTP %i and clears only expired sessions', async status => {
     h = await consoleHarness({ respond: answer });
     h.respond(() => ({ status, body: { error: { code: 'denied', message: '访问失败' } } }));
-    await expect(h.vm.loadCourses()).rejects.toMatchObject({ status, code: 'denied', message: '访问失败' });
-    await h.vm.sortCourses([]);
+    await expect(h.vm.loadUsers()).rejects.toMatchObject({ status, code: 'denied', message: '访问失败' });
+    await h.vm.sortUsers([]);
     expect(h.vm.logged).toBe(status !== 401);
     expect(h.vm.error).toBe(status === 401 ? '' : '访问失败');
     expect(h.vm.loading).toBe(false);
   });
 
   it('limits navigation to granted modules', async () => {
-    h = await consoleHarness({ permissions: 'school-calendar=r,settings-ai=rw', respond: ({url}) => ({ body: url.endsWith('/me') ? { permissions: 'school-calendar=r,settings-ai=rw' } : {} }) });
+    h = await consoleHarness({ permissions: 'school-calendar=r,settings-storage=rw', respond: ({url}) => ({ body: url.endsWith('/me') ? { permissions: 'school-calendar=r,settings-storage=rw' } : {} }) });
     expect(h.vm.canRead('school-calendar')).toBe(true);
     expect(h.vm.canWrite('school-calendar')).toBe(false);
     expect(h.vm.canRead('admins')).toBe(false);
