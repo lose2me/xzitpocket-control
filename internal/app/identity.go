@@ -18,7 +18,12 @@ const identityProvider = "xzit-oa"
 
 // ValidateReportingStudent binds a reported student ID to the authenticated
 // account. The plaintext ID is transported in a header, never copied to logs.
+// An empty ID means the client predates app 2.2.0 and cannot report one: those
+// builds keep working, requests that must carry it are gated in httpapi.
 func (a *App) ValidateReportingStudent(ctx context.Context, userID, studentID string) error {
+	if strings.TrimSpace(studentID) == "" {
+		return nil
+	}
 	identity, err := a.Store.GetIdentityByUser(ctx, userID, identityProvider)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrForbidden

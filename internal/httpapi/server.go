@@ -95,10 +95,40 @@ func newRequestID() string {
 	return "req_" + base64.RawURLEncoding.EncodeToString(b)
 }
 
+// identityFreePaths are the mutating calls a client needs before it can report
+// an identity at all. App builds older than 2.2.0 cannot send X-Student-ID on
+// them; gating these would lock every such install out of sign-in, token
+// refresh and telemetry for good instead of letting it upgrade.
+var identityFreePaths = map[string]bool{
+	"/devices/register": true,
+	"/telemetry/events": true,
+	"/error-reports":    true,
+}
+
+// requiresReportingStudent reports whether a mutating API call must carry a
+// valid X-Student-ID header.
+func requiresReportingStudent(method, path string) bool {
+	if method == http.MethodGet || method == http.MethodHead {
+		return false
+	}
+	if strings.HasPrefix(path, "/admin/") || strings.HasPrefix(path, "/auth/") {
+		return false
+	}
+	return !identityFreePaths[path]
+}
+
 func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, apiPrefix)
-	if r.Method != http.MethodGet && r.Method != http.MethodHead && !strings.HasPrefix(path, "/admin/") {
-		if err := controlcrypto.ValidateStudentID(r.Header.Get("X-Student-ID")); err != nil {
+	if requiresReportingStudent(r.Method, path) {
+		student := strings.TrimSpace(r.Header.Get("X-Student-ID"))
+		if student == "" {
+			// A missing header means a client shipped before app 2.2.0. Answer
+			// 426 so it is told to upgrade, rather than 400 on a request that
+			// can never succeed.
+			writeError(w, r, app.Err("client_update_required", "请更新到 2.2.0 及以上版本后重试", http.StatusUpgradeRequired))
+			return
+		}
+		if err := controlcrypto.ValidateStudentID(student); err != nil {
 			writeError(w, r, app.Err("student_id_required", "上报请求必须携带有效学号", http.StatusBadRequest))
 			return
 		}
@@ -756,7 +786,7 @@ func (s *Server) loginEligibility(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, app.Err("invalid_json", "请求格式无效", http.StatusBadRequest))
 		return
 	}
-	if in.StudentID != r.Header.Get("X-Student-ID") {
+	if student := r.Header.Get("X-Student-ID"); student != "" && in.StudentID != student {
 		writeError(w, r, app.Err("student_id_mismatch", "上报学号不一致", http.StatusBadRequest))
 		return
 	}
@@ -777,7 +807,7 @@ func (s *Server) assertLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, app.Err("invalid_json", "请求格式无效", http.StatusBadRequest))
 		return
 	}
-	if in.StudentID != r.Header.Get("X-Student-ID") {
+	if student := r.Header.Get("X-Student-ID"); student != "" && in.StudentID != student {
 		writeError(w, r, app.Err("student_id_mismatch", "上报学号不一致", http.StatusBadRequest))
 		return
 	}
