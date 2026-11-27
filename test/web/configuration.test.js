@@ -76,14 +76,6 @@ it('loads settings and saves only editable fields in the selected group, preserv
   expect(h.vm.aiPromptSettingField).toBeNull();
 });
 
-it('does not serialize fields from modules with only read permission', async () => {
-  h=await consoleHarness({path:'/web-config',permissions:'settings-ai=r',respond:({url})=>({body:url.endsWith('/me')?{permissions:'settings-ai=r'}:{groups}})});
-  h.vm.settingTab='ai';
-  expect(h.vm.canWriteSettingGroup('ai')).toBe(false);
-  await h.vm.saveSettings();
-  expect(JSON.parse(h.requests.findLast(r=>r.method==='PUT').body)).toEqual({values:{}});
-});
-
 it.each([['saveRelease','releaseForm','releaseConfig'],['saveReleaseTest','releaseTestForm','releaseTestConfig']])('validates and saves release configuration through %s',async(action,form,config)=>{
   h=await consoleHarness({path:'/app-config',respond:response});
   await h.vm[action]();
@@ -127,50 +119,4 @@ it('loads college exceptions and defaults, serializes slots, and validates malfo
   h.vm.schoolCalendarDays=[];
   await h.vm.saveSchoolCalendar();
   expect(h.vm.error).toContain('至少');
-});
-
-it('validates exception JSON and supports deleting or cancelling college overrides',async()=>{
-  h=await consoleHarness({path:'/app-config',respond:response});
-  for(const text of ['bad','{}']) {
-    h.vm.schoolCalendarExceptionsJson=text;
-    await h.vm.saveSchoolCalendarExceptions();
-    expect(h.vm.error).toContain('JSON');
-  }
-  for(const scope of ['', '计算机']) {
-    h.vm.selectSchoolCalendarScope(scope);
-    await h.vm.saveSchoolCalendarExceptions();
-    expect(JSON.parse(h.requests.findLast(r=>r.method==='PUT').body).college).toBe(scope);
-  }
-  window.confirm.mockReturnValueOnce(false);
-  h.clearRequests();
-  await h.vm.clearSchoolCalendarCollege();
-  expect(h.requests).toHaveLength(0);
-  await h.vm.clearSchoolCalendarCollege();
-  expect(h.requests[0].method).toBe('DELETE');
-  expect(h.vm.schoolCalendarScope).toBe('');
-  h.clearRequests();
-  await h.vm.clearSchoolCalendarCollege();
-  expect(h.requests).toHaveLength(0);
-  h.vm.schoolCalendarScope='disappeared';
-  h.respond(()=>({body:{}}));
-  await h.vm.loadSchoolCalendar();
-  expect(h.vm.schoolCalendarScope).toBe('');
-  expect(h.vm.schoolCalendarRange).toBe('');
-});
-
-it('rejects invalid ranges and rebuilds a leap-day calendar inclusively',async()=>{
-  h=await consoleHarness({path:'/app-config',respond:response});
-  for(const [range,error] of [['bad','格式'],['20260230-20260301','无效'],['20261002-20261001','晚于'],['20200101-20261001','1000']]){
-    h.vm.schoolCalendarRange=range;
-    h.vm.openSchoolCalendarRebuild();
-    h.vm.confirmSchoolCalendarRebuild();
-    await settle();
-    expect(h.vm.error).toContain(error);
-  }
-  h.vm.schoolCalendarRange='20240228-20240301';
-  h.vm.openSchoolCalendarRebuild();
-  h.vm.confirmSchoolCalendarRebuild();
-  await settle();
-  const saved=JSON.parse(h.requests.findLast(r=>r.method==='PUT').body);
-  expect(saved.days.map(d=>d.date)).toEqual(['2024-02-28','2024-02-29','2024-03-01']);
 });

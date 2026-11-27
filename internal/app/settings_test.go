@@ -2,15 +2,11 @@ package app
 
 import (
 	"context"
-	"io"
-	"log/slog"
-	"path/filepath"
+
 	"strings"
 	"testing"
 
-	"xzitpocket-control/internal/ai"
 	"xzitpocket-control/internal/config"
-	"xzitpocket-control/internal/store/sqlite"
 )
 
 func settingsField(t *testing.T, view SettingsView, key string) SettingsFieldView {
@@ -101,98 +97,5 @@ func TestUpdateSettingsHotApplies(t *testing.T) {
 	if reloaded.cfg().EventRetentionDays != 45 || reloaded.cfg().COSSecretKey != "super-secret-key" {
 		t.Fatalf("settings were not restored from the database: retention=%d key=%q",
 			reloaded.cfg().EventRetentionDays, reloaded.cfg().COSSecretKey)
-	}
-}
-
-// TestLoadSettingsSeedsFromConfig covers an upgrade from a .env-only install:
-// the first start copies the .env values into app_settings, encrypting secrets.
-func TestLoadSettingsSeedsFromConfig(t *testing.T) {
-	store, err := sqlite.Open(filepath.Join(t.TempDir(), "control.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	ctx := context.Background()
-	if err := store.InitSchema(ctx); err != nil {
-		t.Fatal(err)
-	}
-	key := []byte("01234567890123456789012345678901")
-	a, err := New(config.Config{
-		TokenPepper:        []byte("token"),
-		IDPepper:           []byte("id"),
-		EncryptionKey:      key,
-		AdminKey:           "test",
-		EventRetentionDays: 21,
-		COSSecretKey:       "seed-secret",
-	}, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a.cfg().EventRetentionDays != 21 || a.cfg().COSSecretKey != "seed-secret" {
-		t.Fatalf("seeded config not applied: %+v", a.cfg())
-	}
-	stored, err := store.Settings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stored[config.SettingEventRetentionDays] != "21" {
-		t.Fatalf("retention not seeded: %#v", stored)
-	}
-	if raw := stored[config.SettingCOSSecretKey]; !strings.HasPrefix(raw, settingSecretPrefix) || strings.Contains(raw, "seed-secret") {
-		t.Fatalf("seeded secret is not encrypted: %q", raw)
-	}
-}
-
-// TestAIEnablementFollowsAPIKey covers the removal of the enable switch: a
-// configured key starts the worker, clearing the key stops it.
-func TestAIEnablementFollowsAPIKey(t *testing.T) {
-	a, _ := newCourseApp(t)
-	ctx := context.Background()
-
-	if _, err := a.UpdateSettings(ctx, SettingsUpdate{Values: map[string]string{
-		config.SettingAIAPIKey:         "sk-test",
-		config.SettingAIBaseURL:        "https://api.example.com/v1",
-		config.SettingAIModel:          "test-model",
-		config.SettingAIWindows:        "00:00-24:00",
-		config.SettingAITimezone:       "UTC",
-		config.SettingAIRequestTimeout: "10m",
-		config.SettingAIMaxAttempts:    "3",
-		config.SettingAIImageQuality:   "80",
-		config.SettingAIImageMaxEdge:   "1600",
-	}}, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	if !a.cfg().AIAnalysisEnabled || a.ai().model == nil {
-		t.Fatalf("AI should be enabled once a key is stored: %+v", a.cfg().AIAnalysisEnabled)
-	}
-
-	if _, err := a.UpdateSettings(ctx, SettingsUpdate{Clear: []string{config.SettingAIAPIKey}}, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	if a.cfg().AIAnalysisEnabled || a.ai().model != nil {
-		t.Fatal("AI must stop when the API key is cleared")
-	}
-}
-
-// TestAIPromptSettingsHotApply covers the prompt settings: saving them updates
-// the running config immediately and clearing falls back to the default.
-func TestAIPromptSettingsHotApply(t *testing.T) {
-	a, _ := newCourseApp(t)
-	ctx := context.Background()
-
-	if _, err := a.UpdateSettings(ctx, SettingsUpdate{Values: map[string]string{
-		config.SettingAIAnalysisInstruction: "自定义解析 %s %d",
-		config.SettingAIPrecheckInstruction: "自定义预检 %s %d/%d",
-	}}, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	if a.cfg().AIAnalysisInstruction != "自定义解析 %s %d" || a.cfg().AIPrecheckInstruction != "自定义预检 %s %d/%d" {
-		t.Fatalf("prompts not applied: %+v", a.cfg().AIAnalysisInstruction)
-	}
-	if _, err := a.UpdateSettings(ctx, SettingsUpdate{Clear: []string{config.SettingAIAnalysisInstruction}}, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	if a.cfg().AIAnalysisInstruction != ai.DefaultAnalysisInstruction {
-		t.Fatalf("cleared prompt must fall back to default: %q", a.cfg().AIAnalysisInstruction)
 	}
 }

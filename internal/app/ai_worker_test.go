@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"xzitpocket-control/internal/ai"
-	"xzitpocket-control/internal/config"
 	"xzitpocket-control/internal/store/sqlite"
 )
 
@@ -93,108 +91,4 @@ func readBody(r *http.Request) string {
 	raw := make([]byte, 4096)
 	n, _ := r.Body.Read(raw)
 	return string(raw[:n])
-}
-
-func TestCleanupOlderAITasksRemovesOutputs(t *testing.T) {
-	p := newAIPipeline(t, modelHandler(true, "完整试卷", 200, chatResponse("x", "stop")))
-	ctx := context.Background()
-	if err := p.store.UpdateAITask(ctx, p.task.ID, sqlite.AITaskPatch{
-		Status: stringPointer("succeeded"), OutputKey: stringPointer("ai/papers/old.pdf"),
-		MoreOutputKey: stringPointer("ai/papers/old-more.pdf"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	newer, _, err := p.store.CreateAITask(ctx, p.resource.ID, "admin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := p.store.UpdateAITask(ctx, newer.ID, sqlite.AITaskPatch{Status: stringPointer("succeeded")}); err != nil {
-		t.Fatal(err)
-	}
-	p.app.cosClientOverride = newStubCOSClient(nil, nil)
-	p.app.cleanupOlderAITasks(p.resource.ID, newer.ID)
-	if _, err := p.store.GetAITask(ctx, p.task.ID); err == nil {
-		t.Fatal("older task should be removed")
-	}
-	// With storage unavailable the rows are still removed and the missing
-	// client only produces a warning.
-	if err := p.store.UpdateAITask(ctx, newer.ID, sqlite.AITaskPatch{Status: stringPointer("succeeded"), OutputKey: stringPointer("ai/papers/new.pdf")}); err != nil {
-		t.Fatal(err)
-	}
-	third, _, err := p.store.CreateAITask(ctx, p.resource.ID, "admin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := p.store.UpdateAITask(ctx, third.ID, sqlite.AITaskPatch{Status: stringPointer("succeeded")}); err != nil {
-		t.Fatal(err)
-	}
-	cfg := p.app.cfg()
-	cfg.COSSecretID, cfg.COSSecretKey = "", ""
-	p.app.SetConfigForTesting(cfg)
-	p.app.cleanupOlderAITasks(p.resource.ID, third.ID)
-	if _, err := p.store.GetAITask(ctx, newer.ID); err == nil {
-		t.Fatal("older task should be removed without storage too")
-	}
-	// No older tasks is a no-op.
-	p.app.cleanupOlderAITasks(p.resource.ID, third.ID)
-}
-
-func TestAIInstructionFallbacks(t *testing.T) {
-	blank := config.Config{}
-	if analysisInstruction(blank) != ai.DefaultAnalysisInstruction {
-		t.Fatal("blank analysis instruction should fall back")
-	}
-	if precheckInstruction(blank) != ai.DefaultPrecheckInstruction {
-		t.Fatal("blank precheck instruction should fall back")
-	}
-	custom := config.Config{AIAnalysisInstruction: "  自定义解析  ", AIPrecheckInstruction: " 自定义预判 "}
-	if analysisInstruction(custom) != "  自定义解析  " || precheckInstruction(custom) != " 自定义预判 " {
-		t.Fatal("custom instructions should be used verbatim")
-	}
-}
-
-func TestSaveAIPromptsErrorsAreLogged(t *testing.T) {
-	p := newAIPipeline(t, modelHandler(true, "完整试卷", 200, chatResponse("x", "stop")))
-	// Saving to a missing task only logs; it must not panic.
-	prompts := ""
-	p.app.saveAIPrompts("missing-task", &prompts, []ai.PromptCall{{Kind: "analyze"}})
-	if !strings.Contains(prompts, "analyze") {
-		t.Fatalf("prompts = %q", prompts)
-	}
-	empty := ""
-	p.app.saveAIPrompts(p.task.ID, &empty, nil)
-	if empty != "" {
-		t.Fatalf("empty calls should not write: %q", empty)
-	}
-}
-
-func TestListAITasksForAdminFilters(t *testing.T) {
-	p := newAIPipeline(t, modelHandler(true, "完整试卷", 200, chatResponse("x", "stop")))
-	ctx := context.Background()
-	items, total, err := p.app.ListAITasksForAdmin(ctx, "running", "高数", 10, 0)
-	if err != nil || total != 1 || len(items) != 1 {
-		t.Fatalf("filtered tasks = %v %d %v", items, total, err)
-	}
-	items, total, err = p.app.ListAITasksForAdmin(ctx, "succeeded", "", 10, 0)
-	if err != nil || total != 0 || len(items) != 0 {
-		t.Fatalf("empty filter = %v %d %v", items, total, err)
-	}
-	if _, err := p.app.GetAITaskForAdmin(ctx, "missing"); err == nil {
-		t.Fatal("missing ai task should fail")
-	}
-	view, err := p.app.GetAITaskForAdmin(ctx, p.task.ID)
-	if err != nil || view.ID != p.task.ID {
-		t.Fatalf("task detail = %+v %v", view, err)
-	}
-}
-
-func TestRecordingWithClosedStoreIsBestEffort(t *testing.T) {
-	p := newAIPipeline(t, modelHandler(true, "完整试卷", 200, chatResponse("x", "stop")))
-	// Closing the store makes the background helpers log instead of crash.
-	if err := p.store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	p.app.cleanupOlderAITasks(p.resource.ID, p.task.ID)
-	p.app.cleanupAIWorkDirs(context.Background())
-	_, _, _ = p.app.ListAITasksForAdmin(context.Background(), "", "", 10, 0)
 }

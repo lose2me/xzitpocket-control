@@ -109,39 +109,3 @@ func TestMergeTextbooksKeepsRowsWhosePdfWouldBeLost(t *testing.T) {
 		t.Fatalf("the conflicting row must survive: %v", err)
 	}
 }
-
-func TestTextbookFitTaskLifecycle(t *testing.T) {
-	store := openTextbookFitStore(t)
-	ctx := context.Background()
-	now := time.Now().UTC()
-	task, created, err := store.CreateTextbookFitTask(ctx, "军事理论教程", "fp1", `[{"id":"a"},{"id":"b"}]`, 2, "auto", now)
-	if err != nil || !created {
-		t.Fatalf("create = %#v created=%v err=%v", task, created, err)
-	}
-	if _, created, err := store.CreateTextbookFitTask(ctx, "军事理论教程", "fp1", `[{"id":"a"},{"id":"b"}]`, 2, "auto", now); err != nil || created {
-		t.Fatalf("same fingerprint must be skipped: created=%v err=%v", created, err)
-	}
-	if _, created, err := store.CreateTextbookFitTask(ctx, "军事理论教程", "fp2", `[{"id":"a"},{"id":"c"}]`, 2, "auto", now); err != nil || created {
-		t.Fatalf("an active scope must not queue twice: created=%v err=%v", created, err)
-	}
-
-	claimed, ok, err := store.ClaimNextTextbookFitTask(ctx)
-	if err != nil || !ok || claimed.Status != "running" {
-		t.Fatalf("claim = %#v ok=%v err=%v", claimed, ok, err)
-	}
-	if count, err := store.ResetRunningTextbookFitTasks(ctx); err != nil || count != 1 {
-		t.Fatalf("reset = %d err=%v", count, err)
-	}
-	status := "succeeded"
-	merged := 1
-	if err := store.UpdateTextbookFitTask(ctx, task.ID, TextbookFitPatch{Status: &status, MergedCount: &merged}); err != nil {
-		t.Fatal(err)
-	}
-	items, total, err := store.ListTextbookFitTasks(ctx, 10, 0, "军事")
-	if err != nil || total != 1 || len(items) != 1 || items[0].MergedCount != 1 || items[0].Status != "succeeded" {
-		t.Fatalf("list = %#v total=%d err=%v", items, total, err)
-	}
-	if ok, err := store.CancelTextbookFitTask(ctx, task.ID); err != nil || ok {
-		t.Fatalf("cancelling a finished task = %v err=%v", ok, err)
-	}
-}

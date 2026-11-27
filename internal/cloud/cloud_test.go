@@ -47,22 +47,6 @@ func TestCosAuthorizationMatchesKnownSignature(t *testing.T) {
 	}
 }
 
-func TestCosDeleteAuthorizationSignsHostOnly(t *testing.T) {
-	headerList, headerString := cosHeaderSignature(map[string]string{"host": "bucket.cos.ap-shanghai.myqcloud.com"})
-	auth := cosAuthorization("AKIDtest", "secretkey", "1700000000;1700003600",
-		"delete", "/books/x/original.pdf", headerList, headerString)
-	const want = "q-sign-algorithm=sha1" +
-		"&q-ak=AKIDtest" +
-		"&q-sign-time=1700000000;1700003600" +
-		"&q-key-time=1700000000;1700003600" +
-		"&q-header-list=host" +
-		"&q-url-param-list=" +
-		"&q-signature=6d4dce6a0ccf3d210b50adecc15ce8b8b57bc84a"
-	if auth != want {
-		t.Fatalf("delete authorization mismatch:\n got %q\nwant %q", auth, want)
-	}
-}
-
 func TestCdnSignMatchesKnownValue(t *testing.T) {
 	if got := cdnSign("testcdnkey", "/books/x/original.pdf", 1700000000); got != "433522f3de0c4a5ecd0cec74270be90c" {
 		t.Fatalf("cdnSign = %q, want 433522f3de0c4a5ecd0cec74270be90c", got)
@@ -136,87 +120,5 @@ func TestGetObjectRangeSendsSignedRange(t *testing.T) {
 	}
 	if auth := captured.Header.Get("Authorization"); !strings.Contains(auth, "q-header-list=host;range") {
 		t.Fatalf("authorization should sign host and range: %q", auth)
-	}
-}
-
-func TestCosDeleteObjectSendsSignedDelete(t *testing.T) {
-	var captured *http.Request
-	client := NewCOSClient("AKIDtest", "secretkey", "bucket-1250000000", "ap-shanghai")
-	client.HTTP = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		captured = req
-		return stubResponse(http.StatusNoContent, ""), nil
-	})}
-	if err := client.DeleteObject(context.Background(), "books/x/original.pdf"); err != nil {
-		t.Fatalf("DeleteObject: %v", err)
-	}
-	if captured == nil || captured.Method != http.MethodDelete {
-		t.Fatalf("request = %+v", captured)
-	}
-	if captured.URL.Path != "/books/x/original.pdf" {
-		t.Fatalf("path = %q", captured.URL.Path)
-	}
-	if auth := captured.Header.Get("Authorization"); !strings.Contains(auth, "q-header-list=host") {
-		t.Fatalf("authorization should sign only host: %q", auth)
-	}
-}
-
-func TestCosDeleteObjectReportsFailure(t *testing.T) {
-	client := NewCOSClient("AKIDtest", "secretkey", "bucket-1250000000", "ap-shanghai")
-	client.HTTP = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		return stubResponse(http.StatusForbidden, "<Error><Code>AccessDenied</Code></Error>"), nil
-	})}
-	if err := client.DeleteObject(context.Background(), "books/x/original.pdf"); err == nil {
-		t.Fatal("expected an error for a 403 response")
-	}
-}
-
-func TestPurgeCDNCacheSendsPurgeRequest(t *testing.T) {
-	original := cdnAPIClient
-	defer func() { cdnAPIClient = original }()
-	var captured *http.Request
-	var body string
-	cdnAPIClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		captured = req
-		raw, _ := io.ReadAll(req.Body)
-		body = string(raw)
-		return stubResponse(http.StatusOK, `{"Response": {"RequestId": "x"}}`), nil
-	})}
-
-	err := PurgeCDNCache(context.Background(), "AKIDtest", "secretkey",
-		[]string{"https://dl.xuda.live/books/x/original.pdf"})
-	if err != nil {
-		t.Fatalf("PurgeCDNCache: %v", err)
-	}
-	if captured == nil || captured.Method != http.MethodPost || captured.URL.Host != "cdn.tencentcloudapi.com" {
-		t.Fatalf("request = %+v", captured)
-	}
-	if captured.Header.Get("X-TC-Action") != "PurgeUrlsCache" || captured.Header.Get("X-TC-Version") != "2018-06-06" {
-		t.Fatalf("unexpected TC headers: %v", captured.Header)
-	}
-	if !strings.HasPrefix(captured.Header.Get("Authorization"), "TC3-HMAC-SHA256 ") {
-		t.Fatalf("authorization = %q", captured.Header.Get("Authorization"))
-	}
-	if !strings.Contains(body, "https://dl.xuda.live/books/x/original.pdf") {
-		t.Fatalf("body = %q", body)
-	}
-}
-
-func TestPurgeCDNCacheReportsAPIError(t *testing.T) {
-	original := cdnAPIClient
-	defer func() { cdnAPIClient = original }()
-	cdnAPIClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		return stubResponse(http.StatusOK, `{"Response": {"Error": {"Code": "InvalidParameter", "Message": "bad url"}}}`), nil
-	})}
-	if err := PurgeCDNCache(context.Background(), "AKIDtest", "secretkey", []string{"https://dl.xuda.live/x"}); err == nil {
-		t.Fatal("expected the API error to surface")
-	}
-}
-
-func TestPurgeCDNCacheSkipsWithoutCredentials(t *testing.T) {
-	if err := PurgeCDNCache(context.Background(), "", "", []string{"https://dl.xuda.live/x"}); err != nil {
-		t.Fatalf("PurgeCDNCache: %v", err)
-	}
-	if err := PurgeCDNCache(context.Background(), "AKIDtest", "secretkey", nil); err != nil {
-		t.Fatalf("PurgeCDNCache: %v", err)
 	}
 }

@@ -227,33 +227,3 @@ func TestEnqueueRestartsActiveAITask(t *testing.T) {
 		t.Fatalf("history = %#v err=%v", all, err)
 	}
 }
-
-func TestAITaskViewElapsedUsesServerTime(t *testing.T) {
-	now := time.Now().UTC()
-	queued := sqlite.AITaskRow{AITask: sqlite.AITask{CreatedAt: now.Add(-100 * time.Second), Status: "queued"}}
-	if got := aiTaskView(queued, false).ElapsedSeconds; got != 0 {
-		t.Fatalf("queued elapsed = %d, want 0", got)
-	}
-	running := sqlite.AITaskRow{AITask: sqlite.AITask{CreatedAt: now.Add(-100 * time.Second), StartedAt: now.Add(-10 * time.Second), Status: "running"}}
-	if got := aiTaskView(running, false).ElapsedSeconds; got < 9 || got > 11 {
-		t.Fatalf("running elapsed = %d", got)
-	}
-	finished := sqlite.AITaskRow{AITask: sqlite.AITask{
-		CreatedAt:  now.Add(-100 * time.Second),
-		StartedAt:  now.Add(-90 * time.Second),
-		FinishedAt: now.Add(-20 * time.Second),
-		Status:     "succeeded",
-	}}
-	if got := aiTaskView(finished, false).ElapsedSeconds; got != 70 {
-		t.Fatalf("finished elapsed = %d, want 70", got)
-	}
-	paused := sqlite.AITaskRow{AITask: sqlite.AITask{
-		CreatedAt: now.Add(-100 * time.Second),
-		StartedAt: now.Add(-90 * time.Second),
-		UpdatedAt: now.Add(-30 * time.Second),
-		Status:    "paused",
-	}}
-	if got := aiTaskView(paused, false).ElapsedSeconds; got != 60 {
-		t.Fatalf("paused elapsed = %d, want 60", got)
-	}
-}

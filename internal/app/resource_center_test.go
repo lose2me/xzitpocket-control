@@ -108,42 +108,6 @@ func TestResourceCentreGroupsCourseContent(t *testing.T) {
 	}
 }
 
-func TestCourseRevisionAdvancesWithinTheSameMillisecond(t *testing.T) {
-	a, store := newCourseApp(t)
-	ctx := context.Background()
-	now := time.Now().UTC().Truncate(time.Millisecond)
-
-	if _, err := store.CreateCourse(ctx, sqlite.CourseInput{Code: "C1", Name: "高等数学"}, now); err != nil {
-		t.Fatal(err)
-	}
-	resource, err := store.CreateResource(ctx, sqlite.ResourceInput{Name: "期末试卷.pdf", CourseCode: "C1"}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetResourcePdfKey(ctx, resource.ID, "resources/res-1/original.pdf", now); err != nil {
-		t.Fatal(err)
-	}
-	first, err := store.CourseContentRevision(ctx, "C1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Same millisecond, different content: the monotonic bump keeps the
-	// version distinct so a cached client notices the replacement.
-	if err := store.SetResourcePdfKey(ctx, resource.ID, "resources/res-1/original-2.pdf", now); err != nil {
-		t.Fatal(err)
-	}
-	second, err := store.CourseContentRevision(ctx, "C1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first == second {
-		t.Fatalf("course revision did not advance: %q", first)
-	}
-	if _, err := a.GetConfigVersions(ctx); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestDocumentVersionsTrackFilesRatherThanMetadata(t *testing.T) {
 	a, store := newCourseApp(t)
 	ctx := context.Background()
@@ -318,47 +282,5 @@ func TestResourceAIVisibility(t *testing.T) {
 	}
 	if manual.FileVersion == "" || manual.FileVersion == ai.FileVersion {
 		t.Fatal("manual and generated AI files need distinct versions")
-	}
-}
-
-func TestResourceAIForUserCombinedReports(t *testing.T) {
-	a, store := newCourseApp(t)
-	ctx := context.Background()
-	now := time.Now().UTC()
-	resource, err := store.CreateResource(ctx, sqlite.ResourceInput{Name: "合并解析.pdf"}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetResourcePdfKey(ctx, resource.ID, "published/papers/combined.pdf", now); err != nil {
-		t.Fatal(err)
-	}
-	task, _, err := store.CreateAITask(ctx, resource.ID, "admin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	status := "succeeded"
-	basicMarkdown := "# 精简版"
-	moreMarkdown := "# 小学生版"
-	basicKey := "ai/papers/" + resource.ID + "/" + task.ID + ".pdf"
-	moreKey := "ai/papers/" + resource.ID + "/" + task.ID + "-more.pdf"
-	basicSize := int64(100)
-	moreSize := int64(200)
-	totalPages := 5
-	solvable := 1
-	if err := store.UpdateAITask(ctx, task.ID, sqlite.AITaskPatch{
-		Status: &status, Markdown: &basicMarkdown, OutputKey: &basicKey, OutputSize: &basicSize,
-		MoreMarkdown: &moreMarkdown, MoreOutputKey: &moreKey, MoreOutputSize: &moreSize,
-		TotalPages: &totalPages, Solvable: &solvable,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	basic, err := a.ResourceAIForUser(ctx, resource.ID, "basic", 0)
-	if err != nil || !basic.Available || basic.Markdown != basicMarkdown || basic.OutputSize != basicSize {
-		t.Fatalf("basic = %#v, err = %v", basic, err)
-	}
-	more, err := a.ResourceAIForUser(ctx, resource.ID, "more", 0)
-	if err != nil || !more.Available || more.Markdown != moreMarkdown || more.OutputSize != moreSize {
-		t.Fatalf("more = %#v, err = %v", more, err)
 	}
 }

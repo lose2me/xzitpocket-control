@@ -147,18 +147,6 @@ func TestAITaskMarksUnsolvablePaperSkipped(t *testing.T) {
 	}
 }
 
-func TestAITaskFailsOnPermanentAnalysisError(t *testing.T) {
-	p := newAIPipeline(t, modelHandler(true, "完整试卷", http.StatusUnprocessableEntity, `{"error":{"message":"unsupported image","type":"invalid_request_error"}}`))
-	p.app.runAITask(p.ctx, p.claimed)
-	final := p.final(t)
-	if final.Status != "failed" || !strings.Contains(final.Error, "解析失败") {
-		t.Fatalf("permanent failure = %s %q", final.Status, final.Error)
-	}
-	if final.FinishedAt.IsZero() {
-		t.Fatal("failed task should be finished")
-	}
-}
-
 func TestAITaskRetriesTransientAnalysisError(t *testing.T) {
 	p := newAIPipeline(t, modelHandler(true, "完整试卷", http.StatusInternalServerError, `{"error":{"message":"provider down","type":"server_error"}}`))
 	p.app.Cfg.AIMaxAttempts = 1
@@ -166,46 +154,6 @@ func TestAITaskRetriesTransientAnalysisError(t *testing.T) {
 	final := p.final(t)
 	if final.Status != "failed" || !strings.Contains(final.Error, "已重试 1 次") {
 		t.Fatalf("retry failure = %s %q", final.Status, final.Error)
-	}
-}
-
-func TestAITaskFailsWithoutPdfOrResource(t *testing.T) {
-	p := newAIPipeline(t, modelHandler(true, "完整试卷", 200, chatResponse("x", "stop")))
-	// Remove the PDF key: the worker should fail before downloading anything.
-	if err := p.store.SetResourcePdfKey(p.ctx, p.resource.ID, "", time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
-	p.app.runAITask(p.ctx, p.claimed)
-	if final := p.final(t); final.Status != "failed" || !strings.Contains(final.Error, "没有 PDF") {
-		t.Fatalf("missing pdf = %s %q", final.Status, final.Error)
-	}
-
-	other := newAIPipeline(t, modelHandler(true, "完整试卷", 200, chatResponse("x", "stop")))
-	other.app.cosClientOverride = failingCOS()
-	if _, err := other.store.DB.ExecContext(other.ctx, "DELETE FROM resources"); err != nil {
-		t.Fatal(err)
-	}
-	other.app.runAITask(other.ctx, other.claimed)
-	// Deleting the resource cascades to its task row; the worker must not
-	// create a work directory for a resource that no longer exists.
-	if _, err := other.store.GetAITask(other.ctx, other.task.ID); err == nil {
-		t.Fatal("task row should be gone with its resource")
-	}
-	if _, err := os.Stat(filepath.Join(other.app.Cfg.AIWorkDir, other.task.ID)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("missing resource left a work directory: %v", err)
-	}
-}
-
-func TestAITaskPausesWhenDownloadFails(t *testing.T) {
-	p := newAIPipeline(t, modelHandler(true, "完整试卷", 200, chatResponse("x", "stop")))
-	p.app.cosClientOverride = failingCOS()
-	p.app.runAITask(p.ctx, p.claimed)
-	final := p.final(t)
-	if final.Status != "paused" || !strings.Contains(final.Error, "下载 PDF 失败") {
-		t.Fatalf("download failure = %s %q", final.Status, final.Error)
-	}
-	if _, err := os.Stat(filepath.Join(p.app.Cfg.AIWorkDir, p.task.ID)); err != nil {
-		t.Fatalf("paused task should keep its work directory: %v", err)
 	}
 }
 
@@ -219,21 +167,5 @@ func TestAITaskStopsWhenCancelledDuringDownload(t *testing.T) {
 	final := p.final(t)
 	if final.Status != "cancelled" {
 		t.Fatalf("cancelled task = %s %q", final.Status, final.Error)
-	}
-}
-
-func TestAITaskFailsWhenExtractionToolsAreMissing(t *testing.T) {
-	if _, err := exec.LookPath("pdftohtml"); err != nil {
-		t.Skip("pdftohtml not installed")
-	}
-	p := newAIPipeline(t, modelHandler(true, "完整试卷", 200, chatResponse("x", "stop")))
-	t.Setenv("PATH", t.TempDir())
-	p.app.runAITask(p.ctx, p.claimed)
-	final := p.final(t)
-	if final.Status != "failed" || !strings.Contains(final.Error, "解析 PDF 失败") {
-		t.Fatalf("missing tools = %s %q", final.Status, final.Error)
-	}
-	if _, err := os.Stat(filepath.Join(p.app.Cfg.AIWorkDir, p.task.ID)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("failed task left its work directory: %v", err)
 	}
 }

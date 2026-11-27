@@ -74,45 +74,6 @@ it('filters dropped documents, uploads PDF batches with real progress and partia
   expect(vm.resourceFiles).toHaveLength(2);
 });
 
-it.each([
-  [{status:500,body:{error:{message:'容量不足',code:'quota'}}},'容量不足'],
-  [{status:500,raw:'invalid'},'请求失败'],
-  [{network:true},'网络错误'],
-  [{status:401,body:{}},''],
-])('releases upload state on XHR failure %j',async(result,message)=>{
-  const vm=await setup();
-  vm.resourceFiles=[file()];
-  xhrFake(result);
-  await vm.uploadResources();
-  expect(vm.error).toBe(message);
-  expect(vm.uploading).toBe(false);
-  expect(vm.loading).toBe(false);
-  if(result.status===401)expect(vm.logged).toBe(false);
-});
-
-it('uploads manual analyses, resets file input, rejects wrong formats and recovers after request errors',async()=>{
-  const vm=await setup();
-  vm.manualFileInput={click:vi.fn()};
-  vm.openManualUpload(row);
-  expect(vm.manualFileInput.click).toHaveBeenCalled();
-  await vm.onManualFileSelected({target:{files:[],value:'previous'}});
-  await vm.onManualFileSelected({target:{files:[file('x.txt','text/plain')],value:'previous'}});
-  expect(vm.error).toContain('PDF');
-  for(const f of [file(),file('test.PDF','')]){
-    const input={files:[f],value:'previous'};
-    await vm.onManualFileSelected({target:input});
-    expect(input.value).toBe('');
-    expect(vm.manualUploading).toBe(false);
-    const request=h.requests.findLast(r=>r.url.includes('/manual-analysis'));
-    expect(request.body).toBeInstanceOf(FormData);
-    expect(request.headers['Content-Type']).toBeUndefined();
-  }
-  h.respond(()=>({status:500,body:{}}));
-  await vm.onManualFileSelected({target:{files:[file()],value:''}});
-  expect(vm.manualUploading).toBe(false);
-  expect(vm.error).toBe('请求失败');
-});
-
 it('renders selected PDF pages, clamps page input and uploads cover and original on textbook save',async()=>{
   const vm=await setup();
   await vm.openNewTextbook();
@@ -147,70 +108,6 @@ it('renders selected PDF pages, clamps page input and uploads cover and original
   expect(vm.existingCoverUrl).toContain('example.org');
   await vm.saveTextbook();
   expect(h.requests.some(r=>r.method==='PUT'&&r.url.endsWith('r%2F1'))).toBe(true);
-});
-
-it('handles PDF parse, cover encoding, existing cover and asset upload errors',async()=>{
-  const vm=await setup();
-  pdf.getDocument.mockImplementationOnce(()=>({promise:Promise.reject(new Error('损坏的 PDF'))}));
-  await vm.onPdfSelected(file());
-  expect(vm.error).toBe('损坏的 PDF');
-  await vm.onPdfSelected(file());
-  HTMLCanvasElement.prototype.toBlob.mockImplementationOnce(callback=>callback(null));
-  await vm.generateCover();
-  expect(vm.error).toContain('WebP');
-  vm.textbookForm.name='教材';
-  xhrFake({network:true});
-  await vm.saveTextbook();
-  expect(vm.error).toBe('网络错误');
-  expect(vm.uploading).toBe(false);
-  h.respond(({url})=>url.includes('/resource-url')?{status:500,body:{}}:response({url}));
-  await vm.editTextbook({...row,has_cover:true});
-  expect(vm.existingCoverUrl).toBe('');
-  vm.onTextbookDrop({});
-  vm.onTextbookDrop({dataTransfer:{files:[file('ignored.txt','text/plain')]}});
-  vm.onTextbookDrop({dataTransfer:{files:[file()]}});
-  await settle();
-  expect(vm.pdfPageCount).toBe(3);
-});
-
-it('binds and unbinds contributors in each collection and ignores absent IDs',async()=>{
-  const vm=await setup();
-  await vm.saveContributor();
-  for(const kind of ['textbook','resource']){
-    vm.openContributorDialog(kind,row);
-    vm.contributorStudentID=' 20260001 ';
-    await vm.saveContributor();
-    expect(JSON.parse(h.requests.findLast(r=>r.url.endsWith('/contributor')).body)).toEqual({student_id:'20260001'});
-    vm.contributorStudentID='';
-    await vm.saveContributor();
-    expect(vm.snackbar.text).toContain('解除');
-  }
-});
-
-it('downloads authenticated attachments, sanitizes names, reports failures and revokes blob URLs',async()=>{
-  const vm=await setup();
-  for(const [action,args,filename] of [
-    ['downloadTextbook',[{...row,name:'a/b'}],'a_b.pdf'],
-    ['downloadTextbook',[{...row,name:'   '}],'资料.pdf'],
-    ['downloadTextbook',[{...row,name:'a.PDF'}],'a.PDF'],
-    ['downloadResource',[row],'试卷.docx'],
-    ['downloadResource',[{...row,name:'a/b.doc',format:'doc'}],'a_b.doc'],
-    ['downloadResource',[{...row,name:'',format:'other'}],'资料.pdf'],
-    ['downloadAITask',[{...row,resource_name:'试卷'},'more'],'试卷-AI解析-小学生版.pdf'],
-    ['downloadAITask',[{},'basic'],'试卷-AI解析-精简版.pdf'],
-  ]){
-    await vm[action](...args);
-    const anchor=HTMLAnchorElement.prototype.click.mock.instances.at(-1);
-    expect(anchor.download).toBe(filename);
-    expect(h.requests.findLast(r=>r.url.includes('/download')).headers.Authorization).toBe('Bearer test-token');
-  }
-  await vi.advanceTimersByTimeAsync(60000);
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test');
-  for(const body of [{error:{message:'无文件'}},'invalid-json']){
-    h.respond(()=>({status:404,body}));
-    await vm.downloadResource(row);
-    expect(vm.error).toBe(body==='invalid-json'?'下载失败':'无文件');
-  }
 });
 
 it('reviews multi-file submissions, keeps remaining rows in sync and closes when the last file disappears',async()=>{

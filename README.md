@@ -2,10 +2,7 @@
 
 # XzitPocket Control - 掌上徐工控制台
 
-[![codecov](https://codecov.io/github/lose2me/xzitpocket-control/graph/badge.svg?token=H8G1IF0RKQ)](https://codecov.io/github/lose2me/xzitpocket-control)
 [![License: GPL](https://img.shields.io/badge/License-GPLv3-yellow.svg)](https://opensource.org/licenses/gpl-3-0)
-
-[![Codecov](https://codecov.io/github/lose2me/xzitpocket-control/graphs/icicle.svg?token=H8G1IF0RKQ)](https://codecov.io/github/lose2me/xzitpocket-control/graphs/icicle.svg?token=H8G1IF0RKQ)
 
 </div>
 

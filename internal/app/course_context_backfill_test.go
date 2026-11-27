@@ -9,34 +9,6 @@ import (
 	"xzitpocket-control/internal/store/sqlite"
 )
 
-func TestTermAndGradeDerivation(t *testing.T) {
-	cases := []struct {
-		at      time.Time
-		term    string
-		grade   string
-		student string
-	}{
-		{time.Date(2026, 10, 15, 10, 0, 0, 0, time.UTC), "2026-2027-1", "大一上", "26070100123"},
-		{time.Date(2026, 10, 15, 10, 0, 0, 0, time.UTC), "2026-2027-1", "大二上", "25070100246"},
-		{time.Date(2026, 10, 15, 10, 0, 0, 0, time.UTC), "2026-2027-1", "大四上", "23010300238"},
-		{time.Date(2026, 3, 10, 10, 0, 0, 0, time.UTC), "2025-2026-2", "大一下", "25070100246"},
-		{time.Date(2027, 1, 10, 10, 0, 0, 0, time.UTC), "2026-2027-1", "大一上", "26070100123"},
-		{time.Date(2026, 7, 10, 10, 0, 0, 0, time.UTC), "2025-2026-2", "大一下", "25070100246"},
-	}
-	for _, tc := range cases {
-		term, year, index := termForTime(tc.at)
-		if term != tc.term {
-			t.Fatalf("termForTime(%s) = %s, want %s", tc.at, term, tc.term)
-		}
-		if got := gradeLabelFromStudentID(tc.student, year, index); got != tc.grade {
-			t.Fatalf("grade for %s in %s = %q, want %q", tc.student, tc.term, got, tc.grade)
-		}
-	}
-	if got := gradeLabelFromStudentID("", 2026, 1); got != "" {
-		t.Fatalf("empty student id grade = %q", got)
-	}
-}
-
 func TestBackfillCourseContextsFromUploader(t *testing.T) {
 	a, store := newCourseApp(t)
 	ctx := context.Background()

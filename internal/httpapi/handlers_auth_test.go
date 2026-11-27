@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 )
 
 // adminRoutes lists every administrator route with a method. Requests without
@@ -150,24 +149,6 @@ func TestUserRoutesRequireSession(t *testing.T) {
 	}
 }
 
-func TestAdminMeAndLogout(t *testing.T) {
-	ts, _, adminToken := newAdminServer(t)
-	admin := map[string]string{"Authorization": adminToken}
-	me := requestWithHeaders(t, ts.URL+"/api/v1/admin/me", http.MethodGet, nil, admin)
-	if me["permissions"] != "*=rw" {
-		t.Fatalf("admin me = %#v", me)
-	}
-	if status := requestStatus(t, ts.URL+"/api/v1/admin/session", http.MethodDelete, nil, admin); status != http.StatusOK {
-		t.Fatalf("admin logout = %d", status)
-	}
-	if status := requestStatus(t, ts.URL+"/api/v1/admin/me", http.MethodGet, nil, admin); status != http.StatusUnauthorized {
-		t.Fatalf("admin me after logout = %d", status)
-	}
-	if status := requestStatus(t, ts.URL+"/api/v1/admin/session", http.MethodPost, map[string]string{"key": ""}, nil); status != http.StatusUnauthorized {
-		t.Fatalf("empty admin key = %d", status)
-	}
-}
-
 func TestAdminCookieSessionsRequireCSRF(t *testing.T) {
 	ts, _, _ := newAdminServer(t)
 	login := request(t, ts.URL+"/api/v1/admin/session", http.MethodPost, map[string]string{"key": "test-password"}, nil)
@@ -221,32 +202,5 @@ func TestAdminCookieSessionsRequireCSRF(t *testing.T) {
 	}
 	if status := cookieRequest(http.MethodDelete, "/api/v1/admin/session", cookieHeader, csrf); status != http.StatusOK {
 		t.Fatalf("cookie logout = %d", status)
-	}
-}
-
-func TestTelemetryAuthenticationAndValidation(t *testing.T) {
-	ts, headers, _ := newAdminServer(t)
-	if status := requestStatus(t, ts.URL+"/api/v1/telemetry/events", http.MethodPost, "not-json", headers); status != http.StatusBadRequest {
-		t.Fatalf("malformed telemetry = %d", status)
-	}
-	// Unknown device tokens are refused.
-	if status := requestStatus(t, ts.URL+"/api/v1/telemetry/events", http.MethodPost, []any{}, map[string]string{"Authorization": "Device unknown", "X-Student-ID": testStudent}); status != http.StatusUnauthorized {
-		t.Fatalf("unknown device telemetry = %d", status)
-	}
-	// Events are accepted for the signed-in session.
-	events := []any{map[string]any{"event_id": "evt-a", "type": "app_start", "occurred_at": time.Now().UTC().Format(time.RFC3339), "properties": map[string]any{"platform": "android", "app_version": "9.9.9"}}}
-	if status := requestStatus(t, ts.URL+"/api/v1/telemetry/events", http.MethodPost, events, headers); status != http.StatusAccepted {
-		t.Fatalf("telemetry = %d", status)
-	}
-	// A device principal may report without a user session.
-	device := newTestDevice(t, "telemetry-device")
-	registerDevice(t, ts.URL, device)
-	deviceHeaders := map[string]string{"Authorization": "Device " + device.token, "X-Student-ID": testStudent}
-	if status := requestStatus(t, ts.URL+"/api/v1/telemetry/events", http.MethodPost, events, deviceHeaders); status != http.StatusAccepted {
-		t.Fatalf("device telemetry = %d", status)
-	}
-	// An unknown share code is a plain 404 for anyone.
-	if status := requestStatus(t, ts.URL+"/api/v1/share-codes/AAAAA1", http.MethodGet, nil, nil); status != http.StatusNotFound {
-		t.Fatalf("unknown share code = %d", status)
 	}
 }

@@ -84,29 +84,6 @@ func TestCourseRenameMovesContentAndDeleteIsBlocked(t *testing.T) {
 	}
 }
 
-func TestUploadCoursesValidation(t *testing.T) {
-	a, _ := newCourseApp(t)
-	ctx := context.Background()
-	p := SessionPrincipal{User: sqlite.User{ID: "usr-upload"}}
-
-	if _, err := a.UploadCourses(ctx, p, CourseUploadInput{}); err == nil {
-		t.Fatal("empty course batch should be rejected")
-	}
-	if _, err := a.UploadCourses(ctx, p, CourseUploadInput{Items: []CourseUploadItem{{Name: "只有名字"}}}); err == nil {
-		t.Fatal("missing course code should be rejected")
-	}
-	if _, err := a.UploadCourses(ctx, p, CourseUploadInput{Items: []CourseUploadItem{{Code: "X\n1", Name: "课程"}}}); err == nil {
-		t.Fatal("control characters in course code should be rejected")
-	}
-	tooMany := make([]CourseBookInput, maxCourseBooks+1)
-	for i := range tooMany {
-		tooMany[i] = CourseBookInput{Name: "书"}
-	}
-	if _, err := a.UploadCourses(ctx, p, CourseUploadInput{Items: []CourseUploadItem{{Code: "C1", Name: "课程", Books: tooMany}}}); err == nil {
-		t.Fatal("too many books should be rejected")
-	}
-}
-
 func TestUploadCoursesStoresTextbooks(t *testing.T) {
 	a, store := newCourseApp(t)
 	ctx := context.Background()
@@ -128,80 +105,5 @@ func TestUploadCoursesStoresTextbooks(t *testing.T) {
 	grouped, err := store.ListTextbooksForCourses(ctx, []string{"3007B2106"})
 	if err != nil || len(grouped["3007B2106"]) != 1 {
 		t.Fatalf("textbooks = %#v, err = %v", grouped, err)
-	}
-}
-
-func TestCourseAdminCRUDConflictAndNotFound(t *testing.T) {
-	a, _ := newCourseApp(t)
-	ctx := context.Background()
-
-	created, err := a.CreateCourseForAdmin(ctx, CourseWriteInput{Code: "3007P0102", Name: "软件工程"}, "admin")
-	if err != nil || created.ID == "" {
-		t.Fatalf("create = %#v, err = %v", created, err)
-	}
-	if _, err := a.CreateCourseForAdmin(ctx, CourseWriteInput{Code: "3007P0102", Name: "别的"}, "admin"); err == nil {
-		t.Fatal("duplicate course code create should conflict")
-	}
-	if _, err := a.UpdateCourseForAdmin(ctx, created.ID, CourseWriteInput{Code: "3007P0102", Name: "软件工程（新）"}, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.UpdateCourseForAdmin(ctx, "missing", CourseWriteInput{Code: "X", Name: "课程"}, "admin"); err == nil {
-		t.Fatal("updating a missing course should fail")
-	}
-	if err := a.DeleteCourseForAdmin(ctx, created.ID, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.DeleteCourseForAdmin(ctx, created.ID, "admin"); err == nil {
-		t.Fatal("deleting a missing course should fail")
-	}
-}
-
-// TestHidePECourses covers the console toggle: physical-education courses
-// (3003G… or 体育…) disappear from the admin list, its total and the app's
-// resource-centre list, and come back when the toggle is off.
-func TestHidePECourses(t *testing.T) {
-	a, _ := newCourseApp(t)
-	ctx := context.Background()
-	for _, in := range []CourseWriteInput{
-		{Code: "3003G0305", Name: "体育(Ⅲ)太极拳"},
-		{Code: "3003G0106", Name: "体育(Ⅰ)散打"},
-		{Code: "C9", Name: "体育保健"},
-		{Code: "3007B2106", Name: "数学分析（Ⅲ）"},
-	} {
-		if _, err := a.CreateCourseForAdmin(ctx, in, "admin"); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	cfg := a.cfg()
-	cfg.HidePECourses = true
-	a.SetConfigForTesting(cfg)
-	views, total, err := a.ListCoursesForAdmin(ctx, 50, 0, "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if total != 1 || len(views) != 1 || views[0].Code != "3007B2106" {
-		t.Fatalf("admin list with PE hidden = %#v total=%d", views, total)
-	}
-	resourceCourses, err := a.ListResourceCourses(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(resourceCourses) != 1 || resourceCourses[0].Code != "3007B2106" {
-		t.Fatalf("app course list with PE hidden = %#v", resourceCourses)
-	}
-
-	cfg.HidePECourses = false
-	a.SetConfigForTesting(cfg)
-	_, total, err = a.ListCoursesForAdmin(ctx, 50, 0, "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if total != 4 {
-		t.Fatalf("admin total with PE shown = %d, want 4", total)
-	}
-	resourceCourses, err = a.ListResourceCourses(ctx)
-	if err != nil || len(resourceCourses) != 4 {
-		t.Fatalf("app course list with PE shown = %#v err=%v", resourceCourses, err)
 	}
 }

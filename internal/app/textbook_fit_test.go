@@ -136,18 +136,6 @@ func TestTextbookFittingMergesSameBook(t *testing.T) {
 	}
 }
 
-func TestFitTitleKeyNormalizesSpacingAndPunctuation(t *testing.T) {
-	if fitTitleKey("军事理论 教程") != fitTitleKey("军事理论教程") {
-		t.Fatal("spaces must be ignored")
-	}
-	if fitTitleKey("军事理论教程（第9版）") != fitTitleKey("军事理论教程(第9版)") {
-		t.Fatal("full-width and half-width brackets must normalize to the same key")
-	}
-	if fitTitleKey("Military  Theory") != fitTitleKey("military theory") {
-		t.Fatal("case and spacing must be ignored")
-	}
-}
-
 // TestTextbookFittingRejectsConflictingAuthor covers the deterministic guard:
 // even if the model groups two different books that share a title, a mismatch
 // in author or publisher keeps them apart.

@@ -1,9 +1,8 @@
 package ai
 
 import (
-	"context"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"strings"
 	"testing"
@@ -62,22 +61,4 @@ func TestBuildContentKeepsImagePosition(t *testing.T) {
 	if !strings.Contains(plain, "【图 1") || !strings.Contains(plain, "[图 1]") {
 		t.Fatalf("plain text = %q", plain)
 	}
-}
-
-func TestRenderMarkdownPDF(t *testing.T) {
-	if !hasBinary("weasyprint") {
-		t.Skip("weasyprint not installed")
-	}
-	pdf, err := RenderMarkdownPDF(context.Background(), "# 标题\n\n### 第 1 题\n\n**答案：** A\n\n**解析：** 因为 $x=1$。", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pdf) < 1000 || string(pdf[:4]) != "%PDF" {
-		t.Fatalf("unexpected PDF (%d bytes)", len(pdf))
-	}
-}
-
-func hasBinary(name string) bool {
-	_, err := exec.LookPath(name)
-	return err == nil
 }

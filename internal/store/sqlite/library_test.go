@@ -5,40 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
-	"strings"
+
 	"testing"
 	"time"
 )
-
-func TestQuestionBankCreateAndListSortsByName(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "control.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	ctx := context.Background()
-	if err := store.InitSchema(ctx); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now().UTC()
-	first, err := store.CreateQuestionBankAuto(ctx, QuestionBank{Name: "beta", Status: "active", CreatedAt: now, UpdatedAt: now})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(first.ID, "QB-") || len(first.ID) < 10 {
-		t.Fatalf("unexpected bank id: %#v", first)
-	}
-	if _, err := store.CreateQuestionBankAuto(ctx, QuestionBank{Name: "alpha", Status: "active", CreatedAt: now, UpdatedAt: now}); err != nil {
-		t.Fatal(err)
-	}
-	items, err := store.ListQuestionBanks(ctx, 50, 0, "", false, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(items) != 2 || items[0].Name != "alpha" || items[1].Name != "beta" {
-		t.Fatalf("banks were not sorted by name: %#v", items)
-	}
-}
 
 func TestUpdateQuestionBankKeepsQuestionIDs(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "control.db"))

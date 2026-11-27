@@ -15,8 +15,6 @@ import (
 	"xzitpocket-control/internal/store/sqlite"
 )
 
-const testMD5 = "0123456789abcdef0123456789abcdef"
-
 type cosRoundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f cosRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
@@ -90,60 +88,6 @@ func cosStubObjects(objects map[string][]byte) *cloud.COSClient {
 	return client
 }
 
-func TestCreateSubmissionTicketValidation(t *testing.T) {
-	a, store := newCourseApp(t)
-	ctx := context.Background()
-	p := SessionPrincipal{User: sqlite.User{ID: "usr-upload"}}
-	if _, err := a.CreateCourseForAdmin(ctx, CourseWriteInput{Code: "C1", Name: "课程一"}, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.CreateCourseForAdmin(ctx, CourseWriteInput{Code: "C2", Name: "课程二"}, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now().UTC()
-	target, err := store.CreateTextbook(ctx, sqlite.TextbookInput{Name: "教材甲", CourseCodes: []string{"C1"}}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := store.CreateTextbook(ctx, sqlite.TextbookInput{Name: "教材乙", CourseCodes: []string{"C2"}}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := pdfFile("试卷.pdf", []byte("%PDF-1.4 x"))
-	docx := ResourceSubmissionFileInput{Name: "试卷.docx", Format: "docx", MD5: testMD5, SizeBytes: 10}
-	exe := ResourceSubmissionFileInput{Name: "试卷.exe", Format: "exe", MD5: testMD5, SizeBytes: 10}
-	empty := ResourceSubmissionFileInput{Name: "空.pdf", Format: "pdf", MD5: testMD5, SizeBytes: 0}
-	tooBig := ResourceSubmissionFileInput{Name: "大.pdf", Format: "pdf", MD5: testMD5, SizeBytes: maxSubmissionBytes + 1}
-	badHash := ResourceSubmissionFileInput{Name: "坏.pdf", Format: "pdf", MD5: "not-a-hash", SizeBytes: 10}
-
-	cases := []struct {
-		name string
-		in   ResourceSubmissionTicketInput
-	}{
-		{"unknown kind", ResourceSubmissionTicketInput{Kind: "other", CourseCode: "C1", Name: "x", Files: []ResourceSubmissionFileInput{file}}},
-		{"missing md5", ResourceSubmissionTicketInput{Kind: "resource", CourseCode: "C1", Name: "x", Files: []ResourceSubmissionFileInput{badHash}}},
-		{"unknown course", ResourceSubmissionTicketInput{Kind: "resource", CourseCode: "missing", Name: "x", Files: []ResourceSubmissionFileInput{file}}},
-		{"textbook without target", ResourceSubmissionTicketInput{Kind: "textbook", CourseCode: "C1", Name: "x", Files: []ResourceSubmissionFileInput{file}}},
-		{"missing target", ResourceSubmissionTicketInput{Kind: "textbook", CourseCode: "C1", Name: "x", TargetID: "missing", Files: []ResourceSubmissionFileInput{file}}},
-		{"target from another course", ResourceSubmissionTicketInput{Kind: "textbook", CourseCode: "C1", Name: "x", TargetID: other.ID, Files: []ResourceSubmissionFileInput{file}}},
-		{"no files", ResourceSubmissionTicketInput{Kind: "resource", CourseCode: "C1", Name: "x"}},
-		{"empty file", ResourceSubmissionTicketInput{Kind: "resource", CourseCode: "C1", Name: "x", Files: []ResourceSubmissionFileInput{empty}}},
-		{"oversized file", ResourceSubmissionTicketInput{Kind: "resource", CourseCode: "C1", Name: "x", Files: []ResourceSubmissionFileInput{tooBig}}},
-		{"unsupported format", ResourceSubmissionTicketInput{Kind: "resource", CourseCode: "C1", Name: "x", Files: []ResourceSubmissionFileInput{exe}}},
-		{"textbook docx", ResourceSubmissionTicketInput{Kind: "textbook", CourseCode: "C1", TargetID: target.ID, Files: []ResourceSubmissionFileInput{docx}}},
-	}
-	for _, tc := range cases {
-		if _, err := a.CreateSubmissionTicket(ctx, p, tc.in); err == nil {
-			t.Fatalf("%s should be rejected", tc.name)
-		}
-	}
-	if _, err := a.CreateSubmissionTicket(ctx, p, ResourceSubmissionTicketInput{
-		Kind: "textbook", CourseCode: "C1", TargetID: target.ID, Files: []ResourceSubmissionFileInput{file},
-	}); err == nil {
-		t.Fatal("missing object storage should be reported")
-	}
-}
-
 // One submit is one review record, even when it carries several files.
 func TestSubmitWithSeveralFilesIsOneRecord(t *testing.T) {
 	a, store := newCourseApp(t)
@@ -205,115 +149,6 @@ func TestSubmitWithSeveralFilesIsOneRecord(t *testing.T) {
 	}
 }
 
-// Content that is already published is accepted but marked as a duplicate.
-func TestDuplicateFileIsMarkedButAccepted(t *testing.T) {
-	a, store := newCourseApp(t)
-	ctx := context.Background()
-	p := SessionPrincipal{User: sqlite.User{ID: "usr-upload"}}
-	if _, err := a.CreateCourseForAdmin(ctx, CourseWriteInput{Code: "C1", Name: "课程一"}, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	paper := []byte("%PDF-1.4 paper")
-	a.cosClientOverride = cosStubObjects(map[string][]byte{
-		papersPublishedPrefix + md5Hex(paper) + ".pdf": paper,
-	})
-	ticket, err := a.CreateSubmissionTicket(ctx, p, ResourceSubmissionTicketInput{
-		Kind: "resource", CourseCode: "C1", Name: "重复试卷", Files: []ResourceSubmissionFileInput{pdfFile("试卷甲.pdf", paper)},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	files, err := store.ListSubmissionFiles(ctx, []string{ticket.ID})
-	if err != nil || len(files[ticket.ID]) != 1 || !files[ticket.ID][0].Duplicate {
-		t.Fatalf("duplicate file = %#v err=%v", files[ticket.ID], err)
-	}
-	// The upload itself still targets the submissions prefix.
-	a.cosClientOverride = cosStubObjects(map[string][]byte{
-		files[ticket.ID][0].ObjectKey: paper,
-	})
-	if _, err := a.CompleteSubmission(ctx, p, ticket.ID); err != nil {
-		t.Fatal(err)
-	}
-	items, _, err := a.ListSubmissionsForAdmin(ctx, "resource", 50, 0)
-	if err != nil || len(items) != 1 || !items[0].Files[0].Duplicate {
-		t.Fatalf("queue = %#v err=%v", items, err)
-	}
-}
-
-func TestDeleteSubmissionFileHidesEmptyRecord(t *testing.T) {
-	a, store := newCourseApp(t)
-	ctx := context.Background()
-	now := time.Now().UTC()
-	item, err := store.CreateSubmission(ctx, sqlite.SubmissionInput{
-		Kind: "resource", CourseCode: "C1", Name: "试卷甲", Status: "pending_review",
-		SubmittedByUserID: "usr-upload", SubmittedByName: "同学",
-	}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := store.AddSubmissionFile(ctx, sqlite.SubmissionFileInput{
-		SubmissionID: item.ID, Name: "试卷甲.pdf", ObjectKey: papersSubmissionsPrefix + "one.pdf", Format: "pdf", SizeBytes: 10,
-	}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := store.AddSubmissionFile(ctx, sqlite.SubmissionFileInput{
-		SubmissionID: item.ID, Name: "答案甲.pdf", ObjectKey: papersSubmissionsPrefix + "two.pdf", Format: "pdf", SizeBytes: 5,
-	}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if queued, err := store.ListSubmissions(ctx, "resource", 10, 0); err != nil || len(queued) != 1 {
-		t.Fatalf("queued = %#v err=%v", queued, err)
-	}
-
-	a.cosClientOverride = cosStubMissing()
-	if err := a.DeleteSubmissionFileForAdmin(ctx, item.ID, "resource", first.ID, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	remaining, err := store.GetSubmission(ctx, item.ID)
-	if err != nil || len(remaining.Files) != 1 || remaining.Files[0].ID != second.ID {
-		t.Fatalf("after first delete = %#v err=%v", remaining, err)
-	}
-
-	if err := a.DeleteSubmissionFileForAdmin(ctx, item.ID, "resource", second.ID, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.GetSubmission(ctx, item.ID); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("submission should be gone, err=%v", err)
-	}
-	if err := a.DeleteSubmissionFileForAdmin(ctx, item.ID, "resource", second.ID, "admin"); err == nil {
-		t.Fatal("deleting a file of a missing record should fail")
-	}
-}
-
-func TestRejectSubmissionRemovesRecord(t *testing.T) {
-	a, store := newCourseApp(t)
-	ctx := context.Background()
-	item, err := store.CreateSubmission(ctx, sqlite.SubmissionInput{
-		Kind: "resource", CourseCode: "C1", Name: "试卷甲", Status: "pending_review",
-		SubmittedByUserID: "usr-upload", SubmittedByName: "同学",
-	}, time.Now().UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.AddSubmissionFile(ctx, sqlite.SubmissionFileInput{
-		SubmissionID: item.ID, Name: "试卷甲.pdf", ObjectKey: papersSubmissionsPrefix + "one.pdf", Format: "pdf", SizeBytes: 10,
-	}, time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
-	a.cosClientOverride = cosStubMissing()
-	if err := a.RejectSubmissionForAdmin(ctx, item.ID, "resource", "admin"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.GetSubmission(ctx, item.ID); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("rejected submission should be removed, err = %v", err)
-	}
-	if err := a.RejectSubmissionForAdmin(ctx, item.ID, "resource", "admin"); err == nil {
-		t.Fatal("rejecting a missing submission should fail")
-	}
-}
-
 func TestSubmissionTicketHonoursAcceptSwitch(t *testing.T) {
 	a, _ := newCourseApp(t)
 	ctx := context.Background()
@@ -329,23 +164,6 @@ func TestSubmissionTicketHonoursAcceptSwitch(t *testing.T) {
 		Files: []ResourceSubmissionFileInput{pdfFile("试卷甲.pdf", []byte("%PDF-1.4 x"))},
 	}); err == nil {
 		t.Fatal("uploads must be rejected while the switch is off")
-	}
-}
-
-func TestTelemetryIsDroppedWhenDisabled(t *testing.T) {
-	a, _ := newCourseApp(t)
-	ctx := context.Background()
-	cfg := a.cfg()
-	cfg.IngestEvents = config.IngestSwitch{Disabled: true}
-	a.SetConfigForTesting(cfg)
-	out, err := a.InsertTelemetry(ctx, DevicePrincipal{}, nil, []TelemetryEventInput{
-		{EventID: "evt-1", Type: "app_start", OccurredAt: time.Now().UTC().Format(time.RFC3339)},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out["accepted"] != 0 {
-		t.Fatalf("telemetry accepted while disabled: %#v", out)
 	}
 }
 

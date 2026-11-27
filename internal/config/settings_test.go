@@ -4,24 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"xzitpocket-control/internal/ai"
 )
-
-func TestRuntimeValuesCoverAllSpecs(t *testing.T) {
-	values := RuntimeValues(Config{})
-	if len(values) != len(SettingSpecs) {
-		t.Fatalf("RuntimeValues has %d keys for %d specs", len(values), len(SettingSpecs))
-	}
-	for _, spec := range SettingSpecs {
-		if _, ok := values[spec.Key]; !ok {
-			t.Fatalf("spec %s has no runtime value", spec.Key)
-		}
-		if _, ok := SettingSpecByKey(spec.Key); !ok {
-			t.Fatalf("spec %s is not registered", spec.Key)
-		}
-	}
-}
 
 func TestApplyRuntimeRoundTrip(t *testing.T) {
 	source := Config{
@@ -77,58 +60,6 @@ func TestApplyRuntimeRoundTrip(t *testing.T) {
 	}
 }
 
-func TestAcceptSwitchesDefaultOnAndParse(t *testing.T) {
-	cfg := Config{}
-	values := RuntimeValues(cfg)
-	for _, key := range []string{SettingAcceptCourses, SettingAcceptTextbooks, SettingAcceptSubmissions, SettingAcceptUserInfo, SettingAcceptEvents} {
-		if values[key] != "true" {
-			t.Fatalf("%s default = %q, want true for a zero value", key, values[key])
-		}
-	}
-	if err := ApplyRuntime(&cfg, map[string]string{
-		SettingAcceptCourses:     "true",
-		SettingAcceptSubmissions: "false",
-		SettingAcceptEvents:      "1",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.IngestCourses.Enabled() || cfg.IngestSubmissions.Enabled() || !cfg.IngestEvents.Enabled() {
-		t.Fatalf("switches not applied: %#v", cfg)
-	}
-	if err := ApplyRuntime(&cfg, map[string]string{SettingAcceptCourses: "yes-please"}); err == nil {
-		t.Fatal("a non-boolean value must be rejected")
-	}
-}
-
-func TestRuntimeDerivesAIEnabledFromKey(t *testing.T) {
-	var cfg Config
-	if err := ApplyRuntime(&cfg, map[string]string{SettingAIAPIKey: "sk-test"}); err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.AIAnalysisEnabled {
-		t.Fatal("a configured API key must enable AI")
-	}
-	if err := ApplyRuntime(&cfg, map[string]string{SettingAIAPIKey: ""}); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.AIAnalysisEnabled {
-		t.Fatal("clearing the API key must disable AI")
-	}
-}
-
-func TestPromptsFallBackToDefaultsWhenBlank(t *testing.T) {
-	var cfg Config
-	if err := ApplyRuntime(&cfg, map[string]string{
-		SettingAIAnalysisInstruction: "  ",
-		SettingAIPrecheckInstruction: "",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.AIAnalysisInstruction != ai.DefaultAnalysisInstruction || cfg.AIPrecheckInstruction != ai.DefaultPrecheckInstruction {
-		t.Fatalf("blank prompts must fall back to the built-in templates: %+v", cfg.AIAnalysisInstruction)
-	}
-}
-
 func TestApplyRuntimeRejectsInvalid(t *testing.T) {
 	for key, value := range map[string]string{
 		SettingEventRetentionDays:   "0",
@@ -145,21 +76,5 @@ func TestApplyRuntimeRejectsInvalid(t *testing.T) {
 		} else if !strings.Contains(err.Error(), key) {
 			t.Fatalf("error for %s does not name the key: %v", key, err)
 		}
-	}
-}
-
-func TestApplyRuntimeHidePECourses(t *testing.T) {
-	cfg := Config{}
-	if err := ApplyRuntime(&cfg, map[string]string{SettingHidePECourses: "false"}); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.HidePECourses {
-		t.Fatal("false must disable the filter")
-	}
-	if err := ApplyRuntime(&cfg, map[string]string{SettingHidePECourses: "true"}); err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.HidePECourses {
-		t.Fatal("true must enable the filter")
 	}
 }

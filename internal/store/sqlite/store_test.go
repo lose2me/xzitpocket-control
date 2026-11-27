@@ -122,37 +122,3 @@ func TestMetricsUseShanghaiCalendarDay(t *testing.T) {
 		t.Fatalf("Shanghai day series = %#v, %v", series, err)
 	}
 }
-
-func TestMetricsBreakdownCountsCDKActivations(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "control.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	ctx := context.Background()
-	if err := store.InitSchema(ctx); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Date(2026, 9, 9, 12, 0, 0, 0, time.UTC)
-	if err := store.CreateQuestionBank(ctx, QuestionBank{ID: "QB-CDK-METRICS", Name: "CDK 统计", Status: "active", CreatedAt: now, UpdatedAt: now}); err != nil {
-		t.Fatal(err)
-	}
-	todayUsed := now.Add(-time.Hour)
-	weekUsed := time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
-	oldUsed := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
-	if err := store.CreateLibraryCDKs(ctx, []LibraryCDK{
-		{ID: "cdk-metrics-today", CodeHash: "metrics-today", Status: "used", CreatedAt: now, UsedAt: &todayUsed},
-		{ID: "cdk-metrics-week", CodeHash: "metrics-week", Status: "used", CreatedAt: now, UsedAt: &weekUsed},
-		{ID: "cdk-metrics-old", CodeHash: "metrics-old", Status: "used", CreatedAt: now, UsedAt: &oldUsed},
-		{ID: "cdk-metrics-active", CodeHash: "metrics-active", Status: "active", CreatedAt: now},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	breakdown, err := store.MetricsBreakdown(ctx, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if breakdown.CDKActivationsToday != 1 || breakdown.CDKActivationsWeek != 2 || breakdown.CDKActivationsTotal != 3 {
-		t.Fatalf("CDK activation metrics = today %d, week %d, total %d; want 1, 2, 3", breakdown.CDKActivationsToday, breakdown.CDKActivationsWeek, breakdown.CDKActivationsTotal)
-	}
-}

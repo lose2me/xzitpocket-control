@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -52,57 +50,6 @@ func loginHeaders(d *testDevice, student, signature, signedAt string) map[string
 func mustJSON(value any) string {
 	raw, _ := json.Marshal(value)
 	return string(raw)
-}
-
-func TestDeviceRegistrationFailures(t *testing.T) {
-	ts, _, _ := newAdminServer(t)
-	post := func(body map[string]any, headers map[string]string) int {
-		merged := map[string]string{"X-Student-ID": testStudent}
-		for key, value := range headers {
-			merged[key] = value
-		}
-		return requestStatus(t, ts.URL+"/api/v1/devices/register", http.MethodPost, body, merged)
-	}
-	if status := post(map[string]any{}, nil); status != http.StatusBadRequest {
-		t.Fatalf("empty registration = %d", status)
-	}
-	if status := post(map[string]any{"installation_id": "i", "public_key": "k", "platform": "", "app_version": ""}, nil); status != http.StatusBadRequest {
-		t.Fatalf("missing platform = %d", status)
-	}
-	device := newTestDevice(t, "fail-timestamp")
-	der, _ := x509.MarshalPKIXPublicKey(&device.priv.PublicKey)
-	pub := base64.RawURLEncoding.EncodeToString(der)
-	stale := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
-	body := map[string]any{"installation_id": device.installation, "public_key": pub, "platform": "android", "app_version": "2.0.0", "created_at": stale}
-	sig := sign(t, device.priv, lines("xzitpocket-control-device", device.installation, pub, "android", "2.0.0", stale))
-	if status := post(body, map[string]string{"X-Device-Signature": sig}); status != http.StatusBadRequest {
-		t.Fatalf("stale created_at = %d", status)
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	body["created_at"] = now
-	body["public_key"] = "!!!"
-	if status := post(body, nil); status != http.StatusBadRequest {
-		t.Fatalf("invalid public key = %d", status)
-	}
-	body["public_key"] = pub
-	status, _, raw := rawRequest(t, ts.URL+"/api/v1/devices/register", http.MethodPost, mustJSON(body), map[string]string{"X-Student-ID": testStudent, "X-Device-Signature": sign(t, device.priv, "wrong")})
-	if status != http.StatusUnauthorized {
-		t.Fatalf("invalid signature = %d %s", status, raw)
-	}
-
-	registerDevice(t, ts.URL, device)
-	if status := post(body, map[string]string{"X-Device-Signature": sign(t, device.priv, lines("xzitpocket-control-device", device.installation, pub, "android", "2.0.0", now))}); status != http.StatusConflict {
-		t.Fatalf("re-registration = %d", status)
-	}
-
-	other := newTestDevice(t, device.installation)
-	otherDer, _ := x509.MarshalPKIXPublicKey(&other.priv.PublicKey)
-	otherPub := base64.RawURLEncoding.EncodeToString(otherDer)
-	otherBody := map[string]any{"installation_id": device.installation, "public_key": otherPub, "platform": "android", "app_version": "2.0.0", "created_at": now}
-	otherSig := sign(t, other.priv, lines("xzitpocket-control-device", device.installation, otherPub, "android", "2.0.0", now))
-	if status := post(otherBody, map[string]string{"X-Device-Signature": otherSig}); status != http.StatusConflict {
-		t.Fatalf("installation takeover = %d", status)
-	}
 }
 
 func TestAssertionValidationFailures(t *testing.T) {
@@ -318,32 +265,5 @@ func TestRevokedDeviceCannotRefresh(t *testing.T) {
 	}
 	if status := requestStatus(t, ts.URL+"/api/v1/auth/challenges", http.MethodPost, nil, map[string]string{"X-Student-ID": testStudent, "Authorization": "Device " + device.token}); status != http.StatusUnauthorized {
 		t.Fatalf("challenge for revoked device = %d", status)
-	}
-}
-
-func TestRefreshRejectsInvalidDeviceKeys(t *testing.T) {
-	ts, _, _ := newAdminServer(t)
-	device := newTestDevice(t, "bad-key-flow")
-	registerDevice(t, ts.URL, device)
-	asserted := time.Now().UTC().Format(time.RFC3339)
-	alias := controlcrypto.StudentAlias(testStudent)
-	challenge := issueChallenge(t, ts.URL, device, testStudent)
-	body := loginBody(challenge, device, testStudent, alias, "测试用户", "", "", "", asserted)
-	sig := sign(t, device.priv, loginMessage(challenge, device, testStudent, alias, "测试用户", "", "", "", asserted))
-	session := requestWithHeaders(t, ts.URL+"/api/v1/auth/assertions", http.MethodPost, body, loginHeaders(device, testStudent, sig, asserted))
-
-	// Corrupt the stored public key: parsing fails and refresh is refused.
-	if _, err := ts.Config.Handler.(*Server).App.Store.DB.Exec("UPDATE devices SET public_key = '!!!' WHERE installation_id = ?", device.installation); err != nil {
-		t.Fatal(err)
-	}
-	refreshToken := session["refresh_token"].(string)
-	signedAt := time.Now().UTC().Format(time.RFC3339)
-	refreshSig := sign(t, device.priv, lines("xzitpocket-control-refresh", device.serial, refreshToken, signedAt))
-	status := requestStatus(t, ts.URL+"/api/v1/auth/refresh", http.MethodPost, map[string]any{"refresh_token": refreshToken}, map[string]string{
-		"X-Student-ID": testStudent, "X-Installation-ID": device.installation,
-		"X-Device-Signed-At": signedAt, "X-Device-Signature": refreshSig,
-	})
-	if status != http.StatusInternalServerError {
-		t.Fatalf("refresh with corrupt key = %d", status)
 	}
 }

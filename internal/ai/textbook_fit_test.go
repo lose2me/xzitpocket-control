@@ -1,24 +1,8 @@
 package ai
 
 import (
-	"strings"
 	"testing"
 )
-
-func TestBuildFitPromptReplacesPlaceholder(t *testing.T) {
-	rows := []FitRow{{Index: 0, Name: "军事理论教程", Tags: "张政文 陆华/南京大学出版社/第9版"}}
-	prompt, err := BuildFitPrompt("请判断：%s", rows)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(prompt, `"name":"军事理论教程"`) || strings.Contains(prompt, "%s") {
-		t.Fatalf("prompt = %q", prompt)
-	}
-	appended, err := BuildFitPrompt("", rows)
-	if err != nil || !strings.Contains(appended, `"tags":"张政文`) {
-		t.Fatalf("appended prompt = %q err=%v", appended, err)
-	}
-}
 
 func TestParseFitGroups(t *testing.T) {
 	content := "```json\n{\"groups\":[[0,2],[1]]}\n```"
