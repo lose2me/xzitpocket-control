@@ -16,7 +16,6 @@ var questionBankListSorts = map[string]string{
 	"question_count": "COUNT(q.id)",
 	"status":         "b.status",
 	"requiresCDK":    "b.requires_cdk",
-	"courseCode":     "b.course_code",
 	"updated_at":     "b.updated_at",
 }
 
@@ -42,14 +41,13 @@ func (s *Store) ListQuestionBanks(ctx context.Context, limit, offset int, status
 		offset = 0
 	}
 	args := []any{}
-	query := `SELECT b.id, b.name, b.status, b.requires_cdk, b.course_code, COUNT(q.id), b.created_at, b.updated_at, b.archived_at
-		FROM question_banks b LEFT JOIN questions q ON q.bank_id = b.id WHERE `
-	clauses := []string{"b.archived_at " + archivedComparison(archived)}
+	query := `SELECT b.id, b.name, b.status, b.requires_cdk, COUNT(q.id), b.created_at, b.updated_at, b.archived_at
+		FROM question_banks b LEFT JOIN questions q ON q.bank_id = b.id
+		WHERE b.archived_at ` + archivedComparison(archived)
 	if status != "" {
-		clauses = append(clauses, "b.status = ?")
+		query += " AND b.status = ?"
 		args = append(args, status)
 	}
-	query += strings.Join(clauses, " AND ")
 	query += " GROUP BY b.id ORDER BY " + questionBankOrderBy(sort, order) + " LIMIT ? OFFSET ?"
 	args = append(args, limit, offset)
 	rows, err := s.DB.QueryContext(ctx, query, args...)
@@ -62,7 +60,7 @@ func (s *Store) ListQuestionBanks(ctx context.Context, limit, offset int, status
 		var item QuestionBankSummary
 		var requiresCDK int
 		var created, updated, archivedAt int64
-		if err := rows.Scan(&item.ID, &item.Name, &item.Status, &requiresCDK, &item.CourseCode, &item.QuestionCount, &created, &updated, &archivedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.Status, &requiresCDK, &item.QuestionCount, &created, &updated, &archivedAt); err != nil {
 			return nil, err
 		}
 		item.RequiresCDK = requiresCDK != 0
@@ -74,9 +72,6 @@ func (s *Store) ListQuestionBanks(ctx context.Context, limit, offset int, status
 		return nil, err
 	}
 	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := s.attachQuestionBankCourses(ctx, result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -105,51 +100,12 @@ func (s *Store) CountQuestionBanks(ctx context.Context, status string, archived 
 // is listed before it is unlocked; reading its questions remains protected by
 // GetQuestionBankForUser.
 func (s *Store) ListAccessibleQuestionBanks(ctx context.Context, limit, offset int) ([]QuestionBankSummary, int, error) {
-	if limit <= 0 {
-		limit = 50
-	} else if limit > 200 {
-		limit = 200
-	}
-	if offset < 0 {
-		offset = 0
-	}
-	query := `SELECT b.id, b.name, b.status, b.requires_cdk, b.course_code, COUNT(q.id), b.created_at, b.updated_at, b.archived_at
-		FROM question_banks b LEFT JOIN questions q ON q.bank_id = b.id
-		WHERE b.status = 'active' AND b.archived_at = 0
-		GROUP BY b.id ORDER BY b.name ASC, b.id LIMIT ? OFFSET ?`
-	rows, err := s.DB.QueryContext(ctx, query, limit, offset)
+	items, err := s.ListQuestionBanks(ctx, limit, offset, "active", false, "", "")
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
-	items := make([]QuestionBankSummary, 0)
-	for rows.Next() {
-		var item QuestionBankSummary
-		var requiresCDK int
-		var created, updated, archivedAt int64
-		if err := rows.Scan(&item.ID, &item.Name, &item.Status, &requiresCDK, &item.CourseCode, &item.QuestionCount, &created, &updated, &archivedAt); err != nil {
-			return nil, 0, err
-		}
-		item.RequiresCDK = requiresCDK != 0
-		item.CreatedAt, item.UpdatedAt = fromMillis(created), fromMillis(updated)
-		item.ArchivedAt = optionalFromMillis(archivedAt)
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, 0, err
-	}
-	if err := s.attachQuestionBankCourses(ctx, items); err != nil {
-		return nil, 0, err
-	}
-	var total int
-	countQuery := `SELECT COUNT(*) FROM question_banks b WHERE b.status = 'active' AND b.archived_at = 0`
-	if err := s.DB.QueryRowContext(ctx, countQuery).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	return items, total, nil
+	total, err := s.CountQuestionBanks(ctx, "active", false)
+	return items, total, err
 }
 
 // QuestionBankStatus is the minimal identity of a bank that is not published to
@@ -189,11 +145,11 @@ type questionBankQuerier interface {
 
 func getQuestionBank(ctx context.Context, queryer questionBankQuerier, id string) (QuestionBank, error) {
 	row := queryer.QueryRowContext(ctx,
-		"SELECT id, name, status, requires_cdk, course_code, created_at, updated_at, archived_at FROM question_banks WHERE id = ?", id)
+		"SELECT id, name, status, requires_cdk, created_at, updated_at, archived_at FROM question_banks WHERE id = ?", id)
 	var bank QuestionBank
 	var requiresCDK int
 	var created, updated, archivedAt int64
-	if err := row.Scan(&bank.ID, &bank.Name, &bank.Status, &requiresCDK, &bank.CourseCode, &created, &updated, &archivedAt); err != nil {
+	if err := row.Scan(&bank.ID, &bank.Name, &bank.Status, &requiresCDK, &created, &updated, &archivedAt); err != nil {
 		return QuestionBank{}, err
 	}
 	bank.RequiresCDK = requiresCDK != 0
@@ -234,16 +190,10 @@ func getQuestionBank(ctx context.Context, queryer questionBankQuerier, id string
 		return QuestionBank{}, err
 	}
 	bank.Questions = questions
-	codes, err := loadQuestionBankCodes(ctx, queryer, []string{bank.ID})
-	if err != nil {
-		return QuestionBank{}, err
-	}
-	bank.CourseCodes = codes[bank.ID]
 	return bank, nil
 }
 
 func (s *Store) CreateQuestionBank(ctx context.Context, bank QuestionBank) error {
-	normalizeQuestionBankCourses(&bank)
 	if strings.TrimSpace(bank.ID) == "" {
 		_, err := s.CreateQuestionBankAuto(ctx, bank)
 		return err
@@ -253,11 +203,8 @@ func (s *Store) CreateQuestionBank(ctx context.Context, bank QuestionBank) error
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO question_banks(id, name, status, requires_cdk, course_code, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, bank.ID, bank.Name, bank.Status, boolInt(bank.RequiresCDK), bank.CourseCode, millis(bank.CreatedAt), millis(bank.UpdatedAt)); err != nil {
-		return err
-	}
-	if err := insertQuestionBankCourses(ctx, tx, bank.ID, bank.CourseCodes); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO question_banks(id, name, status, requires_cdk, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, bank.ID, bank.Name, bank.Status, boolInt(bank.RequiresCDK), millis(bank.CreatedAt), millis(bank.UpdatedAt)); err != nil {
 		return err
 	}
 	if err := insertQuestions(ctx, tx, bank); err != nil {
@@ -280,7 +227,6 @@ func newQuestionBankID() (string, error) {
 // CreateQuestionBankAuto allocates a random QB identifier and inserts the
 // complete aggregate in one transaction. Identifiers are never reused.
 func (s *Store) CreateQuestionBankAuto(ctx context.Context, bank QuestionBank) (QuestionBank, error) {
-	normalizeQuestionBankCourses(&bank)
 	bank.CreatedAt = fromMillis(millis(bank.CreatedAt))
 	bank.UpdatedAt = fromMillis(millis(bank.UpdatedAt))
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -296,11 +242,8 @@ func (s *Store) CreateQuestionBankAuto(ctx context.Context, bank QuestionBank) (
 		return QuestionBank{}, err
 	}
 	bank.ID = bankID
-	if _, err := tx.ExecContext(ctx, `INSERT INTO question_banks(id, name, status, requires_cdk, course_code, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, bank.ID, bank.Name, bank.Status, boolInt(bank.RequiresCDK), bank.CourseCode, millis(bank.CreatedAt), millis(bank.UpdatedAt)); err != nil {
-		return QuestionBank{}, err
-	}
-	if err := insertQuestionBankCourses(ctx, tx, bank.ID, bank.CourseCodes); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO question_banks(id, name, status, requires_cdk, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, bank.ID, bank.Name, bank.Status, boolInt(bank.RequiresCDK), millis(bank.CreatedAt), millis(bank.UpdatedAt)); err != nil {
 		return QuestionBank{}, err
 	}
 	if err := insertQuestions(ctx, tx, bank); err != nil {
@@ -313,7 +256,6 @@ func (s *Store) CreateQuestionBankAuto(ctx context.Context, bank QuestionBank) (
 }
 
 func (s *Store) UpdateQuestionBank(ctx context.Context, bank QuestionBank) error {
-	normalizeQuestionBankCourses(&bank)
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -329,8 +271,8 @@ func (s *Store) UpdateQuestionBank(ctx context.Context, bank QuestionBank) error
 	if millis(bank.UpdatedAt) <= millis(existing.UpdatedAt) {
 		bank.UpdatedAt = existing.UpdatedAt.Add(time.Millisecond)
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE question_banks SET name = ?, status = ?, requires_cdk = ?, course_code = ?, updated_at = ? WHERE id = ?`,
-		bank.Name, bank.Status, boolInt(bank.RequiresCDK), bank.CourseCode, millis(bank.UpdatedAt), bank.ID)
+	result, err := tx.ExecContext(ctx, `UPDATE question_banks SET name = ?, status = ?, requires_cdk = ?, updated_at = ? WHERE id = ?`,
+		bank.Name, bank.Status, boolInt(bank.RequiresCDK), millis(bank.UpdatedAt), bank.ID)
 	if err != nil {
 		return err
 	}
@@ -340,12 +282,6 @@ func (s *Store) UpdateQuestionBank(ctx context.Context, bank QuestionBank) error
 	}
 	if affected != 1 {
 		return sql.ErrNoRows
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM question_bank_courses WHERE question_bank_id = ?", bank.ID); err != nil {
-		return err
-	}
-	if err := insertQuestionBankCourses(ctx, tx, bank.ID, bank.CourseCodes); err != nil {
-		return err
 	}
 	// Reuse the ID of an existing question (matched by number) and of an
 	// existing option (matched by label). Students keep favourites and their
@@ -367,7 +303,7 @@ func (s *Store) UpdateQuestionBank(ctx context.Context, bank QuestionBank) error
 }
 
 func sameQuestionBankContent(a, b QuestionBank) bool {
-	if a.Name != b.Name || a.Status != b.Status || a.RequiresCDK != b.RequiresCDK || a.CourseCode != b.CourseCode || !equalStringSlices(a.CourseCodes, b.CourseCodes) || len(a.Questions) != len(b.Questions) {
+	if a.Name != b.Name || a.Status != b.Status || a.RequiresCDK != b.RequiresCDK || len(a.Questions) != len(b.Questions) {
 		return false
 	}
 	for i := range a.Questions {
@@ -379,83 +315,6 @@ func sameQuestionBankContent(a, b QuestionBank) bool {
 			if left.Options[j].Label != right.Options[j].Label || left.Options[j].Text != right.Options[j].Text || left.Options[j].SortOrder != right.Options[j].SortOrder {
 				return false
 			}
-		}
-	}
-	return true
-}
-
-func normalizeQuestionBankCourses(bank *QuestionBank) {
-	bank.CourseCodes = normalizeCourseCodes(bank.CourseCodes)
-	bank.CourseCode = ""
-	if len(bank.CourseCodes) > 0 {
-		bank.CourseCode = bank.CourseCodes[0]
-	}
-}
-
-func insertQuestionBankCourses(ctx context.Context, tx *sql.Tx, id string, codes []string) error {
-	for _, code := range codes {
-		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO question_bank_courses(question_bank_id, course_code) VALUES (?, ?)", id, code); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// attachQuestionBankCourses fills CourseCodes for a page of banks in one query.
-func (s *Store) attachQuestionBankCourses(ctx context.Context, items []QuestionBankSummary) error {
-	if len(items) == 0 {
-		return nil
-	}
-	ids := make([]string, 0, len(items))
-	for _, item := range items {
-		ids = append(ids, item.ID)
-	}
-	codes, err := loadQuestionBankCodes(ctx, s.DB, ids)
-	if err != nil {
-		return err
-	}
-	for i := range items {
-		items[i].CourseCodes = codes[items[i].ID]
-	}
-	return nil
-}
-
-func loadQuestionBankCodes(ctx context.Context, queryer questionBankQuerier, ids []string) (map[string][]string, error) {
-	result := make(map[string][]string, len(ids))
-	if len(ids) == 0 {
-		return result, nil
-	}
-	placeholders := make([]string, 0, len(ids))
-	args := make([]any, 0, len(ids))
-	for _, id := range ids {
-		placeholders = append(placeholders, "?")
-		args = append(args, id)
-	}
-	rows, err := queryer.QueryContext(ctx, `SELECT c.question_bank_id, c.course_code
-		FROM question_bank_courses c JOIN question_banks b ON b.id = c.question_bank_id
-		WHERE c.question_bank_id IN (`+strings.Join(placeholders, ",")+`)
-		ORDER BY c.question_bank_id, CASE WHEN c.course_code = b.course_code THEN 0 ELSE 1 END, c.course_code`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, code string
-		if err := rows.Scan(&id, &code); err != nil {
-			return nil, err
-		}
-		result[id] = append(result[id], code)
-	}
-	return result, rows.Err()
-}
-
-func equalStringSlices(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
 		}
 	}
 	return true
@@ -626,6 +485,16 @@ func (s *Store) ListLibraryCDKs(ctx context.Context, limit, offset int, sort, or
 	if offset < 0 {
 		offset = 0
 	}
+	return s.listLibraryCDKs(ctx, limit, offset, sort, order, search...)
+}
+
+// LibraryCDKsForStudentSort returns all matching rows so the app can sort them
+// by decrypted student ID before pagination.
+func (s *Store) LibraryCDKsForStudentSort(ctx context.Context, search ...string) ([]LibraryCDK, int, error) {
+	return s.listLibraryCDKs(ctx, -1, 0, "", "", search...)
+}
+
+func (s *Store) listLibraryCDKs(ctx context.Context, limit, offset int, sort, order string, search ...string) ([]LibraryCDK, int, error) {
 	query, args := libraryCDKListQuery(limit, offset, sort, order, search...)
 	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -701,7 +570,6 @@ func libraryCDKOrderBy(sort, order string) string {
 		"id":               "c.id",
 		"question_bank_id": "c.question_bank_id",
 		"status":           "c.status",
-		"bound_student_id": "c.bound_student_id_hash",
 		"created_at":       "c.created_at",
 		"used_at":          "c.used_at",
 	}
@@ -832,21 +700,4 @@ func nullableMillis(value *time.Time) any {
 		return nil
 	}
 	return millis(*value)
-}
-
-func normalizeCourseCodes(input []string) []string {
-	codes := make([]string, 0, len(input))
-	seen := make(map[string]bool, len(input))
-	add := func(code string) {
-		code = strings.TrimSpace(code)
-		if code == "" || seen[code] {
-			return
-		}
-		seen[code] = true
-		codes = append(codes, code)
-	}
-	for _, code := range input {
-		add(code)
-	}
-	return codes
 }

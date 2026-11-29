@@ -96,9 +96,10 @@ func (s *Store) TouchUserConnection(ctx context.Context, id string, now time.Tim
 
 type UserListItem struct {
 	User
-	Seq         int    `json:"seq"`
-	DeviceCount int    `json:"device_count"`
-	AppVersion  string `json:"app_version"`
+	Seq                 int    `json:"seq"`
+	DeviceCount         int    `json:"device_count"`
+	AppVersion          string `json:"app_version"`
+	StudentIDCiphertext string `json:"-"`
 }
 
 // latestUserAppVersionSQL is the app version shown for a user in the list: the
@@ -109,14 +110,15 @@ const latestUserAppVersionSQL = "COALESCE((SELECT d.app_version FROM user_device
 const userListQuery = `SELECT u.id, u.status, u.display_name, u.college_name, u.class_name, u.major_name, u.created_at, u.last_login_at,
 	r.seq AS seq,
 	COUNT(DISTINCT CASE WHEN ud.unbound_at IS NULL THEN ud.device_id END) AS device_count,
-	` + latestUserAppVersionSQL + ` AS app_version
+	` + latestUserAppVersionSQL + ` AS app_version,
+	COALESCE((SELECT i.student_id_ciphertext FROM identities i WHERE i.user_id = u.id AND i.provider = ? LIMIT 1), '')
 	FROM users u
 	LEFT JOIN (SELECT id, ROW_NUMBER() OVER (ORDER BY created_at, id) AS seq FROM users) r ON r.id = u.id
 	LEFT JOIN user_devices ud ON ud.user_id = u.id`
 
-func (s *Store) ListUsers(ctx context.Context, limit, offset int, status, search, empty, sort, order string) ([]UserListItem, error) {
+func (s *Store) ListUsers(ctx context.Context, provider string, limit, offset int, status, search, empty, sort, order string) ([]UserListItem, error) {
 	where, filterArgs := userListWhere(status, search, empty)
-	args := append(append([]any{}, filterArgs...), limit, offset)
+	args := append(append([]any{provider}, filterArgs...), limit, offset)
 	rows, err := s.DB.QueryContext(ctx, userListQuery+where+" GROUP BY u.id ORDER BY "+userListOrderBy(sort, order)+" LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return nil, err
@@ -126,7 +128,8 @@ func (s *Store) ListUsers(ctx context.Context, limit, offset int, status, search
 	for rows.Next() {
 		var u UserListItem
 		var created, lastLogin int64
-		if err := rows.Scan(&u.ID, &u.Status, &u.DisplayName, &u.CollegeName, &u.ClassName, &u.MajorName, &created, &lastLogin, &u.Seq, &u.DeviceCount, &u.AppVersion); err != nil {
+		if err := rows.Scan(&u.ID, &u.Status, &u.DisplayName, &u.CollegeName, &u.ClassName, &u.MajorName,
+			&created, &lastLogin, &u.Seq, &u.DeviceCount, &u.AppVersion, &u.StudentIDCiphertext); err != nil {
 			return nil, err
 		}
 		u.CreatedAt = fromMillis(created)
@@ -148,7 +151,7 @@ var userListSorts = map[string]string{
 	"class_name":    "u.class_name",
 	"status":        "u.status",
 	"device_count":  "device_count",
-	"app_version":   "app_version",
+	"app_version":   "app_version COLLATE app_version_order",
 }
 
 // ValidUserListSort reports whether the store accepts the given sort key.

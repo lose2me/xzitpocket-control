@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -27,6 +28,65 @@ import (
 type testDevice struct {
 	priv                        *ecdsa.PrivateKey
 	serial, token, installation string
+}
+
+func TestAdminTablesSortBeforePagination(t *testing.T) {
+	fixture := newAdminFixture(t, http.NotFoundHandler())
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for i, sample := range []struct{ id, version, student, hash string }{
+		{"first", "2.2.0", "00120260001", "z"},
+		{"last", "2.10.0", "00120260002", "a"},
+	} {
+		if err := fixture.store.CreateUser(ctx, sqlite.User{ID: sample.id, Status: "active", DisplayName: "sort-fixture", CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.store.CreateDevice(ctx, sqlite.Device{ID: sample.id, DeviceSerial: sample.id, Installation: sample.id, TokenHash: sample.id,
+			AppVersion: sample.version, CreatedAt: now, LastSeenAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.store.BindUserDevice(ctx, sample.id, sample.id, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.store.CreateRiskEvent(ctx, sqlite.RiskEvent{ID: sample.id, DeviceID: sample.id, ObservedCount: 2 - i, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.store.AddAudit(ctx, "", "sort-fixture", "zz", sample.id, "{}", now); err != nil {
+			t.Fatal(err)
+		}
+		ciphertext, err := controlcrypto.Encrypt(fixture.app.Cfg.EncryptionKey, sample.student)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.store.CreateLibraryCDK(ctx, sqlite.LibraryCDK{ID: sample.id, CodeHash: sample.id, Status: "used",
+			BoundStudentIDHash: sample.hash, BoundStudentIDCiphertext: ciphertext, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, check := range []struct{ path, field, first, second string }{
+		{"users?sort=app_version&order=asc&q=sort-fixture", "app_version", "2.2.0", "2.10.0"},
+		{"devices?sort=app_version&order=desc", "app_version", "2.10.0", "2.2.0"},
+		{"risk-events?sort=observed_count", "id", "last", "first"},
+		{"audit?sort=target_text&order=desc", "target_id", "last", "first"},
+		{"library-cdks?sort=bound_student_id", "bound_student_id", "00120260001", "00120260002"},
+	} {
+		t.Run(check.path, func(t *testing.T) {
+			for offset, want := range []string{check.first, check.second} {
+				query := "&limit=1&offset=" + strconv.Itoa(offset)
+				result := requestWithHeaders(t, fixture.server.URL+"/api/v1/admin/"+check.path+query, http.MethodGet, nil, map[string]string{"Authorization": fixture.token})
+				items, ok := result["items"].([]any)
+				total, _ := result["total"].(float64)
+				if !ok || len(items) != 1 || total < 2 {
+					t.Fatalf("page %d: %#v", offset+1, result)
+				}
+				got, _ := items[0].(map[string]any)[check.field].(string)
+				if got != want {
+					t.Fatalf("page %d %s = %q, want %q", offset+1, check.field, got, want)
+				}
+			}
+		})
+	}
 }
 
 func TestControlFlow(t *testing.T) {
@@ -219,6 +279,9 @@ func TestControlFlow(t *testing.T) {
 	first, _ := items[0].(map[string]any)
 	if first["id"] == nil || first["device_count"] == nil {
 		t.Fatalf("user json fields missing: %#v", first)
+	}
+	if first["student_id"] != student {
+		t.Fatalf("listed student ID = %v, want %s", first["student_id"], student)
 	}
 	detail := requestWithHeaders(t, ts.URL+"/api/v1/admin/users/"+first["id"].(string), http.MethodGet, nil, map[string]string{"Authorization": "Bearer " + adminAccess})
 	if _, leaked := detail["access_ciphertext"]; leaked {

@@ -70,12 +70,10 @@ type QuestionBank struct {
 	Name        string
 	Status      string
 	RequiresCDK bool
-	CourseCode  string
-	CourseCodes []string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
-	ArchivedAt  time.Time
 	Questions   []Question
+	ArchivedAt  time.Time
 }
 
 type Question struct {
@@ -103,8 +101,6 @@ type QuestionBankSummary struct {
 	Name          string
 	Status        string
 	RequiresCDK   bool
-	CourseCode    string
-	CourseCodes   []string
 	QuestionCount int
 	CreatedAt     time.Time
 	UpdatedAt     time.Time

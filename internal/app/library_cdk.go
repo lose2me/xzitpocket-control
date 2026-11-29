@@ -7,6 +7,7 @@ import (
 	"encoding/base32"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -137,13 +138,33 @@ func (a *App) ListLibraryCDKs(ctx context.Context, limit, offset int, sort, orde
 	if validLibraryCDKCode(canonicalCode) {
 		codeHash = controlcrypto.HashToken(a.cfg().TokenPepper, canonicalCode)
 	}
-	items, total, err := a.Store.ListLibraryCDKs(ctx, limit, offset, sort, order, query, studentHash, codeHash)
+	sortByStudent := strings.TrimSpace(sort) == "bound_student_id"
+	var items []sqlite.LibraryCDK
+	var total int
+	var err error
+	if sortByStudent {
+		items, total, err = a.Store.LibraryCDKsForStudentSort(ctx, query, studentHash, codeHash)
+	} else {
+		items, total, err = a.Store.ListLibraryCDKs(ctx, limit, offset, sort, order, query, studentHash, codeHash)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
 	result := make([]LibraryCDKView, 0, len(items))
+	encryptionKey := a.cfg().EncryptionKey
 	for _, item := range items {
-		result = append(result, libraryCDKView(item, a.cfg().EncryptionKey))
+		result = append(result, libraryCDKView(item, encryptionKey))
+	}
+	if sortByStudent {
+		descending := strings.EqualFold(strings.TrimSpace(order), "desc")
+		slices.SortStableFunc(result, func(left, right LibraryCDKView) int {
+			if descending {
+				return strings.Compare(right.BoundStudentID, left.BoundStudentID)
+			}
+			return strings.Compare(left.BoundStudentID, right.BoundStudentID)
+		})
+		start := min(max0(offset), len(result))
+		result = result[start:min(start+clampLimit(limit), len(result))]
 	}
 	return result, total, nil
 }
@@ -244,15 +265,7 @@ func (a *App) ListQuestionBanksForUser(ctx context.Context, limit, offset int, u
 	if err != nil {
 		return nil, 0, err
 	}
-	result := make([]QuestionBankSummaryView, 0, len(items))
-	for _, item := range items {
-		codes := item.CourseCodes
-		if codes == nil {
-			codes = []string{}
-		}
-		result = append(result, QuestionBankSummaryView{ID: item.ID, Name: item.Name, Status: item.Status, RequiresCDK: item.RequiresCDK, CourseCode: item.CourseCode, CourseCodes: codes, QuestionCount: item.QuestionCount, Archived: !item.ArchivedAt.IsZero(), CreatedAt: item.CreatedAt.Format(time.RFC3339), UpdatedAt: configVersion(item.UpdatedAt)})
-	}
-	return result, total, nil
+	return questionBankSummaries(items), total, nil
 }
 
 // QuestionBankStatusView identifies a disabled bank without exposing

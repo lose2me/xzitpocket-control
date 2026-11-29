@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 //go:embed schema.sql
@@ -69,13 +67,39 @@ func (s *Store) InitSchema(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, `
 		DROP TABLE IF EXISTS error_reports;
 		DROP TABLE IF EXISTS error_report_ignored_students;
+		DROP TABLE IF EXISTS course_fit_tasks;
+		DROP TABLE IF EXISTS textbook_fit_tasks;
+		DELETE FROM app_settings WHERE key IN (
+			'CONTROL_AI_COURSE_FIT_ENABLED', 'CONTROL_AI_FIT_ENABLED',
+			'CONTROL_AI_PROMPT_COURSE_FIT_INSTRUCTION', 'CONTROL_AI_PROMPT_COURSE_FIT_SYSTEM',
+			'CONTROL_AI_PROMPT_FIT_INSTRUCTION', 'CONTROL_AI_PROMPT_FIT_SYSTEM'
+		);
 	`); err != nil {
-		return fmt.Errorf("remove legacy error reporting tables: %w", err)
+		return fmt.Errorf("remove retired error reporting and fitting data: %w", err)
 	}
 	if err := dropResourceRevisionTriggers(ctx, tx); err != nil {
 		return err
 	}
+	if err := removeQuestionBankCourses(ctx, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+func removeQuestionBankCourses(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "DROP TABLE IF EXISTS question_bank_courses"); err != nil {
+		return fmt.Errorf("remove question bank course links: %w", err)
+	}
+	var hasCourse int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('question_banks') WHERE name = 'course_code'").Scan(&hasCourse); err != nil {
+		return fmt.Errorf("inspect legacy question bank columns: %w", err)
+	}
+	if hasCourse != 0 {
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE question_banks DROP COLUMN course_code"); err != nil {
+			return fmt.Errorf("remove question bank's primary course: %w", err)
+		}
+	}
+	return nil
 }
 
 // dropLegacyColumns removes columns that older schemas created but the current

@@ -49,7 +49,7 @@ describe('console authentication and permissions', () => {
 });
 
 describe('question bank editor', () => {
-  it('validates bank JSON, saves current course arrays and preserves edit IDs only in URLs', async () => {
+  it('accepts old bank JSON without sending course associations and keeps edit IDs in URLs', async () => {
     h = await consoleHarness({ respond: answer });
     await h.vm.openNewBank();
     expect(h.vm.bankDialog).toBe(true);
@@ -58,11 +58,10 @@ describe('question bank editor', () => {
       await h.vm.saveBank();
       expect(h.vm.error).not.toBe('');
     }
-    h.vm.bankJSON = JSON.stringify({ questionBank: { name: '题库', courseCode: 'old' } });
-    h.vm.bankCourseCodes = [' C1 ', ''];
+    h.vm.bankJSON = JSON.stringify({ questionBank: { name: '题库', courseCode: 'old', courseCodes: ['C1'] } });
     await h.vm.saveBank();
     const post = h.requests.find(r => r.method === 'POST' && r.url.endsWith('/question-banks'));
-    expect(JSON.parse(post.body).questionBank).toEqual({ name: '题库', courseCodes: ['C1'] });
+    expect(JSON.parse(post.body).questionBank).toEqual({ name: '题库' });
     await h.vm.editBank(row);
     await h.vm.saveBank();
     expect(h.requests.some(r => r.method === 'PUT' && r.url.endsWith('record%2F1'))).toBe(true);

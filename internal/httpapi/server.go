@@ -623,11 +623,12 @@ func (s *Server) assertLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, app.Err("invalid_json", "请求格式无效", http.StatusBadRequest))
 		return
 	}
-	if student := r.Header.Get("X-Student-ID"); student != "" && in.StudentID != student {
+	student := r.Header.Get("X-Student-ID")
+	if student != "" && in.StudentID != student {
 		writeError(w, r, app.Err("student_id_mismatch", "上报学号不一致", http.StatusBadRequest))
 		return
 	}
-	out, err := s.App.AssertLogin(r.Context(), p, in, r.Header.Get("X-Device-Signature"), r.Header.Get("X-Installation-ID"), r.Header.Get("X-Device-Signed-At"), s.sourceIPHash(r))
+	out, err := s.App.AssertLogin(r.Context(), p, in, r.Header.Get("X-Device-Signature"), r.Header.Get("X-Installation-ID"), r.Header.Get("X-Device-Signed-At"), s.sourceIPHash(r), student == "")
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -943,7 +944,7 @@ func (s *Server) adminDevices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit, offset := queryPage(r)
-	items, total, err := s.App.ListDevices(r.Context(), limit, offset)
+	items, total, err := s.App.ListDevices(r.Context(), limit, offset, r.URL.Query().Get("sort"), r.URL.Query().Get("order"))
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -978,12 +979,12 @@ func (s *Server) adminRisk(w http.ResponseWriter, r *http.Request) {
 		b := v == "true"
 		ack = &b
 	}
-	items, err := s.App.ListRisk(r.Context(), limit, offset, ack)
+	items, total, err := s.App.ListRisk(r.Context(), limit, offset, ack, r.URL.Query().Get("sort"), r.URL.Query().Get("order"))
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total, "limit": limit, "offset": offset})
 }
 func (s *Server) adminRiskClear(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.authAdmin(w, r)
@@ -1017,10 +1018,10 @@ func (s *Server) adminAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit, offset := queryPage(r)
-	items, err := s.App.ListAudit(r.Context(), limit, offset)
+	items, total, err := s.App.ListAudit(r.Context(), limit, offset, r.URL.Query().Get("sort"), r.URL.Query().Get("order"))
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total, "limit": limit, "offset": offset})
 }

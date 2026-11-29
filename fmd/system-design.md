@@ -68,7 +68,7 @@ asserted_at
 
 control 验证设备签名、challenge 一次性使用、学号格式和伪名后，按学号哈希查找或创建用户，绑定当前设备并创建会话。同一学号可在多台设备登录；设备切换账号只撤销该设备在旧账号上的会话。
 
-学院、班级、专业字段即使为空也参与签名。上传与写操作（`/share-codes`、`/library/cdks/redeem`）须携带 `X-Student-ID`：缺失时返回 `426 client_update_required`（≤2.1.0 的客户端不会带该头，用这条提示升到 2.2.0），格式非法返回 `400 student_id_required`，与会话账号不一致返回 `403`。设备注册、`/auth/*`、遥测不设这道门禁——老客户端必须仍能注册、登录、刷新令牌和上报事件，否则一次协议升级就会让整批旧版本永久失联（2026-10-28 事故即为此）。登录资格与断言的请求头须与正文一致（请求头为空时跳过比对）；刷新令牌须与会话绑定账号一致。管理员接口不使用此学号协议。
+新版客户端签名包含学院、班级和专业，空值也参与签名。≤2.1.0 的客户端不带 `X-Student-ID`，专业为空时也可以用旧格式验证，学院和班级只要有值就必须同时参与签名。创建分享码和兑换 CDK 须携带 `X-Student-ID`。缺失时返回 `426 client_update_required`，格式非法时返回 `400 student_id_required`，与会话账号不一致时返回 `403`。旧客户端可以注册设备、登录、刷新令牌和上报遥测。请求头中的学号如果存在，必须与登录正文或刷新令牌对应的账号一致。
 
 伪名固定为 `SHA-256("xzitpocket-control|student|" + student_id)` 的小写十六进制字符串，不带版本号。access token 有效期 15 分钟，refresh token 有效期 30 天，刷新时轮换；数据库只保存 HMAC。
 
@@ -78,15 +78,13 @@ control 验证设备签名、challenge 一次性使用、学号格式和伪名�
 
 | 表 | 用途 |
 | --- | --- |
-| `question_banks` | 随机题库 ID、名称、状态、首个关联课程编号和 CDK 解锁开关 |
-| `question_bank_courses` | 题库与多个课程编号的关联 |
+| `question_banks` | 随机题库 ID、名称、状态和 CDK 解锁开关 |
 | `questions` | 题号、题型、题干和答案 |
 | `question_options` | 选择题选项 |
 | `library_cdks` | 单题库、单次使用的 CDK |
 
-题库可关联多个课程编号，`question_banks.course_code` 保留第一个用于排序，完整关联在 `question_bank_courses`。
 
-题库状态只有 `active`、`disabled`。创建时 control 生成带 `QB-` 前缀的随机 ID，列表按名称排序。完整课程关联通过 `courseCodes` 数组提交，不接受旧的单课程字段。题目按题号、选项按标签保留稳定 ID，内容未变化的保存不改写数据库。
+题库状态只有 `active`、`disabled`。创建时 control 生成带 `QB-` 前缀的随机 ID，列表默认按名称排序。题目按题号、选项按标签保留稳定 ID，内容未变化的保存不改写数据库。
 
 题型固定为 `单选题`、`多选题`、`判断题`、`填空题`。服务端校验题号唯一、选项标签唯一及答案引用关系。
 
@@ -100,8 +98,6 @@ control 验证设备签名、challenge 一次性使用、学号格式和伪名�
     "id": "QB-0123456789abcdef12",
     "name": "计算机基础知识测验",
     "requiresCDK": false,
-    "courseCode": "3007B0001",
-    "courseCodes": ["3007B0001"],
     "questions": [
       {
         "questionNumber": 1,
@@ -155,7 +151,7 @@ control 验证设备签名、challenge 一次性使用、学号格式和伪名�
 | GET/PUT | `/admin/settings`（运行配置，保存后即时生效） |
 | POST/DELETE | `/admin/session` |
 
-题库创建和更新只接受 `{ "questionBank": ... }`；创建不带题库 ID，更新通过 URL 指定 ID。课程关联只通过 `courseCodes` 数组提交，未关联时返回空数组。错误统一返回 `error.code`、`error.message` 和 `request_id`。
+题库创建和更新使用 `{ "questionBank": ... }`。创建由服务端生成题库 ID，更新通过 URL 指定 ID。错误统一返回 `error.code`、`error.message` 和 `request_id`。
 
 ## 7.1 APP 发布配置
 

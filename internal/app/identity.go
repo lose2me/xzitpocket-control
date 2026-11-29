@@ -201,11 +201,7 @@ func (a *App) CheckLoginEligibility(ctx context.Context, studentID string) error
 	return nil
 }
 
-func (a *App) AssertLogin(ctx context.Context, principal DevicePrincipal, in AssertionInput, signature, installationID, signedAt string, sourceHashes ...string) (SessionOutput, error) {
-	sourceHash := ""
-	if len(sourceHashes) > 0 {
-		sourceHash = sourceHashes[0]
-	}
+func (a *App) AssertLogin(ctx context.Context, principal DevicePrincipal, in AssertionInput, signature, installationID, signedAt, sourceHash string, allowLegacySignature bool) (SessionOutput, error) {
 	device := principal.Device
 	if installationID == "" || installationID != device.Installation {
 		return SessionOutput{}, Err("installation_mismatch", "安装标识不匹配", http.StatusUnauthorized)
@@ -240,8 +236,19 @@ func (a *App) AssertLogin(ctx context.Context, principal DevicePrincipal, in Ass
 	if err != nil {
 		return SessionOutput{}, err
 	}
-	message, err := controlcrypto.CanonicalLines("xzitpocket-control-login", in.ChallengeID, in.Challenge, in.DeviceSerial, in.StudentID, in.StudentAlias, in.DisplayName, in.CollegeName, in.ClassName, in.MajorName, in.AssertedAt)
-	if err != nil || !controlcrypto.VerifyP256Signature(pub, message, signature) {
+	fields := []string{"xzitpocket-control-login", in.ChallengeID, in.Challenge, in.DeviceSerial, in.StudentID, in.StudentAlias, in.DisplayName}
+	message, err := controlcrypto.CanonicalLines(append(fields, in.CollegeName, in.ClassName, in.MajorName, in.AssertedAt)...)
+	valid := err == nil && controlcrypto.VerifyP256Signature(pub, message, signature)
+	if !valid && err == nil && allowLegacySignature && in.MajorName == "" {
+		// App 2.1 signs college and class only when either is present.
+		// Earlier versions sign neither and send both fields empty.
+		if in.CollegeName != "" || in.ClassName != "" {
+			fields = append(fields, in.CollegeName, in.ClassName)
+		}
+		message, err = controlcrypto.CanonicalLines(append(fields, in.AssertedAt)...)
+		valid = err == nil && controlcrypto.VerifyP256Signature(pub, message, signature)
+	}
+	if !valid {
 		a.recordLoginAttemptWithSource(ctx, "", device.ID, "signature_invalid", sourceHash)
 		return SessionOutput{}, Err("invalid_device_signature", "设备签名无效", http.StatusUnauthorized)
 	}

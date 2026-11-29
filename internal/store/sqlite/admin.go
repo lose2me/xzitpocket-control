@@ -207,12 +207,23 @@ func (s *Store) CleanupAuditLogs(ctx context.Context, before time.Time) (int64, 
 	return result.RowsAffected()
 }
 
-func (s *Store) ListAudit(ctx context.Context, limit, offset int) ([]AuditLog, error) {
+func (s *Store) ListAudit(ctx context.Context, limit, offset int, sort, order string) ([]AuditLog, int, error) {
+	var total int
+	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM audit_logs").Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	columns := map[string]string{
+		"created_at":  "created_at",
+		"action":      "action",
+		"actor_id":    "actor_id",
+		"target_text": "trim(COALESCE(target_type, '') || ' ' || COALESCE(target_id, ''))",
+	}
+	orderBy := adminListOrderBy(sort, order, columns, "created_at DESC", "id DESC")
 	rows, err := s.DB.QueryContext(ctx,
-		"SELECT id, actor_id, action, target_type, target_id, detail_json, created_at FROM audit_logs ORDER BY created_at DESC LIMIT ? OFFSET ?",
+		"SELECT id, actor_id, action, target_type, target_id, detail_json, created_at FROM audit_logs ORDER BY "+orderBy+" LIMIT ? OFFSET ?",
 		limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var result []AuditLog
@@ -221,7 +232,7 @@ func (s *Store) ListAudit(ctx context.Context, limit, offset int) ([]AuditLog, e
 		var actor, targetType, targetID sql.NullString
 		var created int64
 		if err := rows.Scan(&log.ID, &actor, &log.Action, &targetType, &targetID, &log.Detail, &created); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		log.ActorID = actor.String
 		log.TargetType = targetType.String
@@ -229,7 +240,7 @@ func (s *Store) ListAudit(ctx context.Context, limit, offset int) ([]AuditLog, e
 		log.CreatedAt = fromMillis(created)
 		result = append(result, log)
 	}
-	return result, rows.Err()
+	return result, total, rows.Err()
 }
 
 func scanAdmin(row rowScannerUser) (Admin, error) {

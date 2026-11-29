@@ -69,7 +69,12 @@ func (a *App) RevokeAdmin(ctx context.Context, p AdminPrincipal) error {
 	return nil
 }
 
-func (a *App) ListUsers(ctx context.Context, limit, offset int, status, search, empty, sort, order string) ([]sqlite.UserListItem, int, error) {
+type UserListView struct {
+	sqlite.UserListItem
+	StudentID string `json:"student_id,omitempty"`
+}
+
+func (a *App) ListUsers(ctx context.Context, limit, offset int, status, search, empty, sort, order string) ([]UserListView, int, error) {
 	limit = clampLimit(limit)
 	if offset < 0 {
 		offset = 0
@@ -78,12 +83,21 @@ func (a *App) ListUsers(ctx context.Context, limit, offset int, status, search, 
 	if err != nil {
 		return nil, 0, err
 	}
-	users, err := a.Store.ListUsers(ctx, limit, offset, status, search, empty, sort, order)
+	users, err := a.Store.ListUsers(ctx, identityProvider, limit, offset, status, search, empty, sort, order)
 	if err != nil {
 		return nil, 0, err
 	}
 	count, err := a.Store.CountUsers(ctx, status, search, empty)
-	return users, count, err
+	if err != nil {
+		return nil, 0, err
+	}
+	encryptionKey := a.cfg().EncryptionKey
+	var views []UserListView
+	for _, user := range users {
+		studentID, _ := controlcrypto.Decrypt(encryptionKey, user.StudentIDCiphertext)
+		views = append(views, UserListView{UserListItem: user, StudentID: studentID})
+	}
+	return views, count, nil
 }
 
 func normalizeUserListSort(sort, order string) (string, string, error) {
@@ -145,12 +159,12 @@ func clampLimit(v int) int {
 	return v
 }
 
-func (a *App) ListDevices(ctx context.Context, limit, offset int) ([]DeviceView, int, error) {
+func (a *App) ListDevices(ctx context.Context, limit, offset int, sort, order string) ([]DeviceView, int, error) {
 	limit = clampLimit(limit)
 	if offset < 0 {
 		offset = 0
 	}
-	devices, err := a.Store.ListDevices(ctx, limit, offset)
+	devices, err := a.Store.ListDevices(ctx, limit, offset, sort, order)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -165,8 +179,8 @@ func (a *App) ListDevices(ctx context.Context, limit, offset int) ([]DeviceView,
 	return out, count, nil
 }
 
-func (a *App) ListRisk(ctx context.Context, limit, offset int, acknowledged *bool) ([]sqlite.RiskEvent, error) {
-	return a.Store.ListRiskEvents(ctx, clampLimit(limit), max0(offset), acknowledged)
+func (a *App) ListRisk(ctx context.Context, limit, offset int, acknowledged *bool, sort, order string) ([]sqlite.RiskEvent, int, error) {
+	return a.Store.ListRiskEvents(ctx, clampLimit(limit), max0(offset), acknowledged, sort, order)
 }
 func max0(v int) int {
 	if v < 0 {
@@ -223,8 +237,8 @@ func (a *App) SetDeviceStatus(ctx context.Context, id, status, actor string) err
 	_ = a.Store.AddAudit(ctx, actor, action, "device", id, "{}", now)
 	return nil
 }
-func (a *App) ListAudit(ctx context.Context, limit, offset int) ([]sqlite.AuditLog, error) {
-	return a.Store.ListAudit(ctx, clampLimit(limit), max0(offset))
+func (a *App) ListAudit(ctx context.Context, limit, offset int, sort, order string) ([]sqlite.AuditLog, int, error) {
+	return a.Store.ListAudit(ctx, clampLimit(limit), max0(offset), sort, order)
 }
 func (a *App) SetUserStatus(ctx context.Context, id, status, actor string) error {
 	status = strings.TrimSpace(status)

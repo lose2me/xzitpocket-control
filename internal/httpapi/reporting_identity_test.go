@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	controlcrypto "xzitpocket-control/internal/crypto"
 )
 
 func TestReportingRequiresMatchingStudent(t *testing.T) {
@@ -29,7 +31,7 @@ func TestReportingRequiresMatchingStudent(t *testing.T) {
 // telemetry calls they depend on must keep working, while creating a share code gets a 426
 // that tells them to upgrade.
 func TestLegacyClientWithoutStudentHeader(t *testing.T) {
-	ts, headers, _ := newAdminServer(t)
+	ts, headers, admin := newAdminServer(t)
 
 	status, _, raw := rawRequest(t, ts.URL+"/api/v1/share-codes", http.MethodPost, mustJSON(map[string]any{"items": []any{}}), map[string]string{"Authorization": headers["Authorization"]})
 	if status != http.StatusUpgradeRequired {
@@ -49,9 +51,48 @@ func TestLegacyClientWithoutStudentHeader(t *testing.T) {
 		assertNotGated(t, path, status, raw)
 	}
 
-	events := []any{map[string]any{"event_id": "legacy-1", "type": "app_start", "occurred_at": time.Now().UTC().Format(time.RFC3339)}}
-	if status, _, raw = rawRequest(t, ts.URL+"/api/v1/telemetry/events", http.MethodPost, mustJSON(events), map[string]string{"Authorization": headers["Authorization"]}); status != http.StatusAccepted {
-		t.Fatalf("legacy telemetry = %d (%s), want 202", status, raw)
+	registerDevice(t, ts.URL, device)
+	for _, profile := range []struct{ college, class string }{
+		{"", ""},
+		{"计算机学院", "计科2301"},
+	} {
+		challenge := requestWithHeaders(t, ts.URL+"/api/v1/auth/challenges", http.MethodPost, nil, map[string]string{"Authorization": "Device " + device.token})
+		asserted := time.Now().UTC().Format(time.RFC3339)
+		alias := controlcrypto.StudentAlias(testStudent)
+		body := loginBody(challenge, device, testStudent, alias, "测试用户", profile.college, profile.class, "", asserted)
+		fields := []string{"xzitpocket-control-login", challenge["challenge_id"].(string), challenge["challenge"].(string), device.serial, testStudent, alias, "测试用户"}
+		if profile.college != "" {
+			fields = append(fields, profile.college, profile.class)
+		}
+		signature := sign(t, device.priv, lines(append(fields, asserted)...))
+		signedHeaders := loginHeaders(device, testStudent, signature, asserted)
+		delete(signedHeaders, "X-Student-ID")
+
+		body["major_name"] = "签名之外的专业"
+		if status := requestStatus(t, ts.URL+"/api/v1/auth/assertions", http.MethodPost, body, signedHeaders); status != http.StatusUnauthorized {
+			t.Fatalf("legacy assertion accepted unsigned major, status = %d", status)
+		}
+		delete(body, "major_name")
+		body["college_name"] = "变更学院"
+		if status := requestStatus(t, ts.URL+"/api/v1/auth/assertions", http.MethodPost, body, signedHeaders); status != http.StatusUnauthorized {
+			t.Fatalf("legacy assertion accepted changed college, status = %d", status)
+		}
+		body["college_name"] = profile.college
+		session := requestWithHeaders(t, ts.URL+"/api/v1/auth/assertions", http.MethodPost, body, signedHeaders)
+		access, ok := session["access_token"].(string)
+		if !ok || access == "" {
+			t.Fatalf("legacy assertion did not establish a session: %#v", session)
+		}
+		events := []any{map[string]any{"event_id": challenge["challenge_id"], "type": "app_start", "occurred_at": asserted}}
+		if status, _, raw = rawRequest(t, ts.URL+"/api/v1/telemetry/events", http.MethodPost, mustJSON(events), map[string]string{"Authorization": "Bearer " + access}); status != http.StatusAccepted {
+			t.Fatalf("legacy telemetry = %d (%s), want 202", status, raw)
+		}
+	}
+	metrics := requestWithHeaders(t, ts.URL+"/api/v1/admin/metrics/overview", http.MethodGet, nil, map[string]string{"Authorization": admin})
+	for _, field := range []string{"dau", "wau", "mau"} {
+		if metrics[field] != float64(1) {
+			t.Fatalf("%s = %v, want one legacy account across both sign-ins", field, metrics[field])
+		}
 	}
 }
 

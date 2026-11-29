@@ -23,7 +23,7 @@ func TestObserveLoginAttemptCreatesRiskEvent(t *testing.T) {
 	}
 	a.ObserveLoginAttempt(ctx, device.ID, "source-hash", "malformed_request")
 	a.ObserveLoginAttempt(ctx, device.ID, "", "malformed_request")
-	events, err := store.ListRiskEvents(ctx, 10, 0, nil)
+	events, _, err := store.ListRiskEvents(ctx, 10, 0, nil, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

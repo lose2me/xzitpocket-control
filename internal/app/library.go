@@ -23,7 +23,6 @@ type QuestionBankInput struct {
 	Name        string          `json:"name"`
 	Status      string          `json:"status,omitempty"`
 	RequiresCDK bool            `json:"requiresCDK"`
-	CourseCodes []string        `json:"courseCodes"`
 	Questions   []QuestionInput `json:"questions"`
 }
 
@@ -51,8 +50,6 @@ type QuestionBankView struct {
 	ID          string         `json:"id"`
 	Name        string         `json:"name"`
 	RequiresCDK bool           `json:"requiresCDK"`
-	CourseCode  string         `json:"courseCode,omitempty"`
-	CourseCodes []string       `json:"courseCodes"`
 	Questions   []QuestionView `json:"questions"`
 }
 
@@ -71,16 +68,14 @@ type OptionView struct {
 }
 
 type QuestionBankSummaryView struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Status        string   `json:"status"`
-	RequiresCDK   bool     `json:"requiresCDK"`
-	CourseCode    string   `json:"courseCode"`
-	CourseCodes   []string `json:"courseCodes"`
-	QuestionCount int      `json:"question_count"`
-	Archived      bool     `json:"archived"`
-	CreatedAt     string   `json:"created_at"`
-	UpdatedAt     string   `json:"updated_at"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Status        string `json:"status"`
+	RequiresCDK   bool   `json:"requiresCDK"`
+	QuestionCount int    `json:"question_count"`
+	Archived      bool   `json:"archived"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at"`
 }
 
 type AdminQuestionBankView struct {
@@ -119,14 +114,6 @@ func validateQuestionBankInput(in QuestionBankInput, requireID bool) (sqlite.Que
 	if in.Name == "" || len(in.Name) > 256 || strings.ContainsAny(in.Name, "\r\n\x00") {
 		return sqlite.QuestionBank{}, Err("invalid_question_bank", "题库名称无效", http.StatusBadRequest)
 	}
-	codes, ok := normalizeCourseAssociations(in.CourseCodes)
-	if !ok {
-		return sqlite.QuestionBank{}, Err("invalid_question_bank_course", "关联课程无效", http.StatusBadRequest)
-	}
-	primary := ""
-	if len(codes) > 0 {
-		primary = codes[0]
-	}
 	status := strings.TrimSpace(in.Status)
 	if status == "" {
 		status = "active"
@@ -137,7 +124,7 @@ func validateQuestionBankInput(in QuestionBankInput, requireID bool) (sqlite.Que
 	if len(in.Questions) > 1000 {
 		return sqlite.QuestionBank{}, Err("too_many_questions", "题目数量不能超过 1000", http.StatusBadRequest)
 	}
-	bank := sqlite.QuestionBank{ID: in.ID, Name: in.Name, Status: status, RequiresCDK: in.RequiresCDK, CourseCode: primary, CourseCodes: codes, Questions: make([]sqlite.Question, 0, len(in.Questions))}
+	bank := sqlite.QuestionBank{ID: in.ID, Name: in.Name, Status: status, RequiresCDK: in.RequiresCDK, Questions: make([]sqlite.Question, 0, len(in.Questions))}
 	seenNumbers := make(map[int]bool, len(in.Questions))
 	for index, input := range in.Questions {
 		if input.QuestionNumber < 1 || input.QuestionNumber > 100000 || seenNumbers[input.QuestionNumber] {
@@ -242,11 +229,7 @@ func validateCorrectAnswer(questionType string, options []sqlite.QuestionOption,
 }
 
 func questionBankView(bank sqlite.QuestionBank) QuestionBankView {
-	codes := bank.CourseCodes
-	if codes == nil {
-		codes = []string{}
-	}
-	view := QuestionBankView{ID: bank.ID, Name: bank.Name, RequiresCDK: bank.RequiresCDK, CourseCode: bank.CourseCode, CourseCodes: codes, Questions: make([]QuestionView, 0, len(bank.Questions))}
+	view := QuestionBankView{ID: bank.ID, Name: bank.Name, RequiresCDK: bank.RequiresCDK, Questions: make([]QuestionView, 0, len(bank.Questions))}
 	questions := append([]sqlite.Question(nil), bank.Questions...)
 	sort.SliceStable(questions, func(i, j int) bool { return questions[i].QuestionNumber < questions[j].QuestionNumber })
 	for _, question := range questions {
@@ -292,15 +275,7 @@ func (a *App) ListQuestionBanks(ctx context.Context, limit, offset int, status s
 	if err != nil {
 		return nil, 0, err
 	}
-	result := make([]QuestionBankSummaryView, 0, len(items))
-	for _, item := range items {
-		codes := item.CourseCodes
-		if codes == nil {
-			codes = []string{}
-		}
-		result = append(result, QuestionBankSummaryView{ID: item.ID, Name: item.Name, Status: item.Status, RequiresCDK: item.RequiresCDK, CourseCode: item.CourseCode, CourseCodes: codes, QuestionCount: item.QuestionCount, Archived: !item.ArchivedAt.IsZero(), CreatedAt: item.CreatedAt.Format(time.RFC3339), UpdatedAt: configVersion(item.UpdatedAt)})
-	}
-	return result, total, nil
+	return questionBankSummaries(items), total, nil
 }
 
 func (a *App) GetAdminQuestionBank(ctx context.Context, id string) (AdminQuestionBankView, error) {
@@ -332,7 +307,7 @@ func (a *App) CreateQuestionBank(ctx context.Context, in QuestionBankInput, acto
 		return AdminQuestionBankView{}, err
 	}
 	_ = a.Store.AddAudit(ctx, actor, "question_bank_create", "question_bank", bank.ID, "{}", now)
-	return AdminQuestionBankView{QuestionBank: questionBankView(bank), Status: bank.Status, CreatedAt: bank.CreatedAt.Format(time.RFC3339), UpdatedAt: configVersion(bank.UpdatedAt)}, nil
+	return AdminQuestionBankView{QuestionBank: questionBankView(bank), Status: bank.Status, Archived: !bank.ArchivedAt.IsZero(), CreatedAt: bank.CreatedAt.Format(time.RFC3339), UpdatedAt: configVersion(bank.UpdatedAt)}, nil
 }
 
 func (a *App) UpdateQuestionBank(ctx context.Context, id string, in QuestionBankInput, actor string) (AdminQuestionBankView, error) {
@@ -366,7 +341,7 @@ func (a *App) UpdateQuestionBank(ctx context.Context, id string, in QuestionBank
 	}
 	bank.UpdatedAt = updated.UpdatedAt
 	_ = a.Store.AddAudit(ctx, actor, "question_bank_update", "question_bank", bank.ID, "{}", now)
-	return AdminQuestionBankView{QuestionBank: questionBankView(bank), Status: bank.Status, CreatedAt: bank.CreatedAt.Format(time.RFC3339), UpdatedAt: configVersion(bank.UpdatedAt)}, nil
+	return AdminQuestionBankView{QuestionBank: questionBankView(bank), Status: bank.Status, Archived: !bank.ArchivedAt.IsZero(), CreatedAt: bank.CreatedAt.Format(time.RFC3339), UpdatedAt: configVersion(bank.UpdatedAt)}, nil
 }
 
 func (a *App) SetQuestionBankStatus(ctx context.Context, id, status, actor string) error {
@@ -429,30 +404,13 @@ func (a *App) DeleteQuestionBank(ctx context.Context, id, actor string) error {
 	return nil
 }
 
-func normalizeCourseAssociations(codes []string) ([]string, bool) {
-	result := make([]string, 0, len(codes))
-	seen := make(map[string]bool, len(codes))
-	add := func(code string) bool {
-		code = strings.TrimSpace(code)
-		if code == "" {
-			return true
-		}
-		if len(code) > 64 || strings.ContainsAny(code, "\r\n\x00") {
-			return false
-		}
-		if !seen[code] {
-			seen[code] = true
-			result = append(result, code)
-		}
-		return true
+func questionBankSummaries(items []sqlite.QuestionBankSummary) []QuestionBankSummaryView {
+	result := make([]QuestionBankSummaryView, 0, len(items))
+	for _, item := range items {
+		result = append(result, QuestionBankSummaryView{
+			ID: item.ID, Name: item.Name, Status: item.Status, RequiresCDK: item.RequiresCDK,
+			QuestionCount: item.QuestionCount, Archived: !item.ArchivedAt.IsZero(), CreatedAt: item.CreatedAt.Format(time.RFC3339), UpdatedAt: configVersion(item.UpdatedAt),
+		})
 	}
-	for _, code := range codes {
-		if !add(code) {
-			return nil, false
-		}
-	}
-	if len(result) > 20 {
-		return nil, false
-	}
-	return result, true
+	return result
 }

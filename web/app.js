@@ -8,31 +8,6 @@ import { template } from './template.js';
   const TABLE_PAGE_SIZE = 16;
   const pageCount = (items, perPage = TABLE_PAGE_SIZE) =>
     Math.max(1, Math.ceil(((items || []).length) / perPage));
-  const pagedSlice = (items, page, perPage = TABLE_PAGE_SIZE) => {
-    const list = items || [];
-    const size = perPage || TABLE_PAGE_SIZE;
-    const pages = Math.max(1, Math.ceil(list.length / size));
-    const current = Math.min(Math.max(1, page || 1), pages);
-    const start = (current - 1) * size;
-    return list.slice(start, start + size);
-  };
-  // 本地分页的表格必须整表排序后再切片：Vuetify 只排它收到的 items，
-  // 直接传 pagedSlice(...) 会让排序只作用于当前页。
-  const compareCells = (left, right) => {
-    if (left == null && right == null) return 0;
-    if (left == null) return -1;
-    if (right == null) return 1;
-    if (typeof left === 'number' && typeof right === 'number') return left - right;
-    return String(left).localeCompare(String(right), 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
-  };
-  const sortedRows = (items, sortBy) => {
-    const item = Array.isArray(sortBy) ? sortBy[0] : null;
-    const list = [...(items || [])];
-    if (!item || !item.key) return list;
-    const direction = item.order === 'desc' ? -1 : 1;
-    return list.sort((a, b) => compareCells(a ? a[item.key] : null, b ? b[item.key] : null) * direction);
-  };
-
   // 统一表格页脚：左侧条数，右侧 Vuetify 官方分页控件。
   const TableFooter = {
     name: 'TableFooter',
@@ -291,36 +266,30 @@ import { template } from './template.js';
       const devices = ref([]);
       const risks = ref([]);
       const audit = ref([]);
-      // 本地分页（接口一次返回全部/上限 100 条的表）
       const adminPage = ref(1);
       const devicePage = ref(1);
       const riskPage = ref(1);
       const auditPage = ref(1);
-      const calendarPage = ref(1);
-      const archivedBankPage = ref(1);
-      // 本地分页表格的排序状态：先按整表排序，再切片显示。
-      const riskSortBy = ref([]);
-      const auditSortBy = ref([]);
-      const archivedBankSortBy = ref([]);
-      const setLocalSort = (sortRef, pageRef) => (sortBy) => {
-        sortRef.value = Array.isArray(sortBy) ? sortBy : [];
-        pageRef.value = 1;
-      };
-      const sortRisks = setLocalSort(riskSortBy, riskPage);
-      const sortAudit = setLocalSort(auditSortBy, auditPage);
-      const sortArchivedBanks = setLocalSort(archivedBankSortBy, archivedBankPage);
+      const deviceTotal = ref(0);
+      const riskTotal = ref(0);
+      const auditTotal = ref(0);
+      const deviceSortBy = ref([{ key: 'last_seen_at', order: 'desc' }]);
+      const riskSortBy = ref([{ key: 'created_at', order: 'desc' }]);
+      const auditSortBy = ref([{ key: 'created_at', order: 'desc' }]);
       const banks = ref([]);
       const bankTotal = ref(0);
       const bankPage = ref(1);
       const bankItemsPerPage = ref(16);
       const bankSortBy = ref([]);
+      const archivedBanks = ref([]);
+      const archivedBankTotal = ref(0);
+      const archivedBankPage = ref(1);
+      const archivedBankSortBy = ref([]);
       const cdks = ref([]);
       const cdkTotal = ref(0);
       const cdkPage = ref(1);
       const cdkItemsPerPage = ref(16);
       const cdkSortBy = ref([]);
-      const archivedBanks = ref([]);
-      const archivedBankTotal = ref(0);
       const cdkDialog = ref(false);
       const cdkRevealDialog = ref(false);
       const cdkForm = ref({ count: 1 });
@@ -330,7 +299,7 @@ import { template } from './template.js';
       const shareCodesTotal = ref(0);
       const shareCodePage = ref(1);
       const shareCodeItemsPerPage = ref(16);
-      const shareCodeSortBy = ref([]);
+      const shareCodeSortBy = ref([{ key: 'created_at', order: 'desc' }]);
       const shareCodeDialog = ref(false);
       const shareCodeJSON = ref('{}');
       const shareCodeKind = ref('personalization');
@@ -388,7 +357,6 @@ import { template } from './template.js';
       const bankDialog = ref(false);
       const bankEditing = ref(false);
       const bankJSON = ref('');
-      const bankCourseCodes = ref([]);
       const bankNewOptions = [{ title: '是', value: true }, { title: '否', value: false }];
       const bankCDKOptions = [{ title: '需要', value: true }, { title: '不需要', value: false }];
       const selectedUser = ref(null);
@@ -466,8 +434,8 @@ import { template } from './template.js';
       const adminHeaders = computed(() => withActions([
         { title: '密钥', key: 'key', sortable: false, width: '25%' },
         { title: '模块权限', key: 'permissions', sortable: false, width: '35%' },
-        { title: '创建时间', key: 'created_at', sortable: false, width: '13%' },
-        { title: '最近登录', key: 'last_login_at', sortable: false, width: '15%' },
+        { title: '创建时间', key: 'created_at', width: '13%' },
+        { title: '最近登录', key: 'last_login_at', width: '15%' },
         { title: '操作', key: 'actions', sortable: false, align: 'center', width: '12%' }
       ], canWrite('admins')));
       watch(mdAndUp, (desktop) => { if (!desktop) drawer.value = false; }, { immediate: true });
@@ -545,6 +513,7 @@ import { template } from './template.js';
       });
       const userHeaders = [
         { title: '序号', key: 'seq', width: '8%' },
+        { title: '学号', key: 'student_id', sortable: false, width: '12%' },
         { title: '学院', key: 'college_name', width: '19%' },
         { title: '班级', key: 'class_name', width: '18%' },
         { title: '显示名', key: 'display_name', width: '17%' },
@@ -580,7 +549,6 @@ import { template } from './template.js';
       const bankHeaders = computed(() => withActions([
         { title: '题库 ID', key: 'id', width: '14%' },
         { title: '名称', key: 'name', width: '17%' },
-        { title: '关联课程', key: 'courseCode', sortable: true, width: '11%' },
         { title: '题目数', key: 'question_count', align: 'center', width: '8%' },
         { title: '状态', key: 'status', width: '8%' },
         { title: 'CDK 解锁', key: 'requiresCDK', align: 'center', width: '9%' },
@@ -596,14 +564,6 @@ import { template } from './template.js';
         { title: '使用时间', key: 'used_at', width: '13%' },
         { title: '操作', key: 'actions', sortable: false, align: 'center', width: '11%' }
       ], canWrite('library')));
-      const archivedBankHeaders = [
-        { title: '题库 ID', key: 'id', width: '15%' },
-        { title: '名称', key: 'name', width: '23%' },
-        { title: '关联课程', key: 'courseCode', width: '16%' },
-        { title: '题目数', key: 'question_count', align: 'center', width: '8%' },
-        { title: '状态', key: 'status', width: '9%' },
-        { title: '操作', key: 'actions', sortable: false, align: 'center', width: '24%' }
-      ];
       const riskOptions = [{ title: '全部', value: '' }, { title: '未查看', value: 'false' }, { title: '已查看', value: 'true' }];
       const bankStatusOptions = [{ title: '启用', value: 'active' }, { title: '停用', value: 'disabled' }];
       const questionTypeOptions = ['单选题', '多选题', '判断题', '填空题'];
@@ -646,7 +606,6 @@ import { template } from './template.js';
         bankDialog.value = false;
         bankEditing.value = false;
         bankJSON.value = '';
-        bankCourseCodes.value = [];
       };
       const setBankDialog = (visible) => { if (visible) bankDialog.value = true; else closeBankEditor(); };
       const clearAdminSession = () => {
@@ -681,6 +640,28 @@ import { template } from './template.js';
         const item = Array.isArray(sortBy) ? (sortBy[0] || {}) : {};
         return item.key ? '&sort=' + encodeURIComponent(item.key) + '&order=' + encodeURIComponent(item.order || 'asc') : '';
       };
+      const tableRequests = new WeakMap();
+      const loadTablePage = async (path, rows, total, page, pageSize, sortBy, filter = '', mapRow) => {
+        const request = {};
+        tableRequests.set(rows, request);
+        const offset = (page.value - 1) * pageSize;
+        const out = await api(path + '?limit=' + pageSize + '&offset=' + offset + filter + sortQuery(sortBy.value));
+        if (tableRequests.get(rows) !== request) return;
+        total.value = out.total || 0;
+        const lastPage = Math.max(1, Math.ceil(total.value / pageSize));
+        if (page.value > lastPage) {
+          page.value = lastPage;
+          await loadTablePage(path, rows, total, page, pageSize, sortBy, filter, mapRow);
+          return;
+        }
+        const items = out.items || [];
+        rows.value = mapRow ? items.map(mapRow) : items;
+      };
+      const sortTable = (sort, page, loadPage, defaultSort = []) => (value) => call(async () => {
+        sort.value = value.length ? value : defaultSort;
+        page.value = 1;
+        await loadPage();
+      });
       const login = () => call(async () => {
         const out = await api('/api/v1/admin/session', { method: 'POST', body: JSON.stringify(loginForm.value) });
         localStorage.setItem('control_admin', out.access_token);
@@ -939,24 +920,24 @@ import { template } from './template.js';
         loadCDNStats();
         if (cdnTab.value === '__host__') loadHostStats();
       };
-      const loadBanks = async () => {
-        const offset = (bankPage.value - 1) * bankItemsPerPage.value;
-        const out = await api('/api/v1/admin/question-banks?limit=' + bankItemsPerPage.value + '&offset=' + offset + sortQuery(bankSortBy.value));
-        banks.value = out.items || []; bankTotal.value = out.total || 0;
-      };
-      const loadArchivedBanks = async () => {
-        const out = await api('/api/v1/admin/question-banks?archived=1&limit=200');
-        archivedBanks.value = out.items || []; archivedBankTotal.value = out.total || 0;
-      };
-      const sortBanks = (sortBy) => call(async () => { bankSortBy.value = Array.isArray(sortBy) ? sortBy : []; bankPage.value = 1; await loadBanks(); });
-      const loadCDKs = async () => {
-        const offset = (cdkPage.value - 1) * cdkItemsPerPage.value;
+      const loadBanks = () => loadTablePage('/api/v1/admin/question-banks', banks, bankTotal, bankPage, bankItemsPerPage.value, bankSortBy);
+      const sortBanks = sortTable(bankSortBy, bankPage, loadBanks);
+      const loadArchivedBanks = () => loadTablePage('/api/v1/admin/question-banks', archivedBanks, archivedBankTotal, archivedBankPage, bankItemsPerPage.value, archivedBankSortBy, '&archived=1');
+      const sortArchivedBanks = sortTable(archivedBankSortBy, archivedBankPage, loadArchivedBanks);
+      const loadCDKs = () => {
         const search = (cdkSearch.value || '').trim();
-        const query = search ? '&q=' + encodeURIComponent(search) : '';
-        const out = await api('/api/v1/admin/library-cdks?limit=' + cdkItemsPerPage.value + '&offset=' + offset + query + sortQuery(cdkSortBy.value));
-        cdks.value = out.items || []; cdkTotal.value = out.total || 0;
+        const filter = search ? '&q=' + encodeURIComponent(search) : '';
+        return loadTablePage('/api/v1/admin/library-cdks', cdks, cdkTotal, cdkPage, cdkItemsPerPage.value, cdkSortBy, filter);
       };
-      const sortCDKs = (sortBy) => call(async () => { cdkSortBy.value = Array.isArray(sortBy) ? sortBy : []; cdkPage.value = 1; await loadCDKs(); });
+      const sortCDKs = sortTable(cdkSortBy, cdkPage, loadCDKs);
+      const loadDevices = () => loadTablePage('/api/v1/admin/devices', devices, deviceTotal, devicePage, TABLE_PAGE_SIZE, deviceSortBy);
+      const loadRisks = () => loadTablePage('/api/v1/admin/risk-events', risks, riskTotal, riskPage, TABLE_PAGE_SIZE, riskSortBy);
+      const loadAudit = () => loadTablePage('/api/v1/admin/audit', audit, auditTotal, auditPage, TABLE_PAGE_SIZE, auditSortBy, '', item => ({
+        ...item, target_text: [item.target_type, item.target_id].filter(Boolean).join(' ')
+      }));
+      const sortDevices = sortTable(deviceSortBy, devicePage, loadDevices, [{ key: 'last_seen_at', order: 'desc' }]);
+      const sortRisks = sortTable(riskSortBy, riskPage, loadRisks, [{ key: 'created_at', order: 'desc' }]);
+      const sortAudit = sortTable(auditSortBy, auditPage, loadAudit, [{ key: 'created_at', order: 'desc' }]);
       const settingGroupIcons = {
         general: 'mdi-tune-variant', risk: 'mdi-shield-alert-outline', storage: 'mdi-cloud-outline',
         monitoring: 'mdi-server-outline',
@@ -1067,13 +1048,10 @@ import { template } from './template.js';
         const results = await Promise.all([loadBanks(), loadArchivedBanks(), loadCDKs(), api('/api/v1/admin/metrics/breakdown')]);
         breakdown.value = results[3];
       };
-      const loadShareCodes = async () => {
-        const offset = (shareCodePage.value - 1) * shareCodeItemsPerPage.value;
-        const out = await api('/api/v1/admin/share-codes?limit=' + shareCodeItemsPerPage.value + '&offset=' + offset + sortQuery(shareCodeSortBy.value));
-        shareCodes.value = (out.items || []).map(item => Object.assign({}, item, { type: String(item.code || '').slice(-1) === '1' ? 'schedule' : 'personalization' }));
-        shareCodesTotal.value = out.total || 0;
-      };
-      const sortShareCodes = (sortBy) => call(async () => { shareCodeSortBy.value = Array.isArray(sortBy) ? sortBy : []; shareCodePage.value = 1; await loadShareCodes(); });
+      const loadShareCodes = () => loadTablePage('/api/v1/admin/share-codes', shareCodes, shareCodesTotal, shareCodePage, shareCodeItemsPerPage.value, shareCodeSortBy, '', item => ({
+        ...item, type: String(item.code || '').endsWith('1') ? 'schedule' : 'personalization'
+      }));
+      const sortShareCodes = sortTable(shareCodeSortBy, shareCodePage, loadShareCodes, [{ key: 'created_at', order: 'desc' }]);
       const shareCodeDetailJSON = computed(() => formatShareJSON(shareCodeDetail.value.data || {}));
       const openShareCodeDetail = (row) => call(async () => {
         const out = await api('/api/v1/admin/share-codes/' + encodeURIComponent(rawItem(row).id));
@@ -1096,18 +1074,11 @@ import { template } from './template.js';
         notify('分享码已删除');
         await loadShareCodes();
       });
-      const loadUsers = async () => {
+      const loadUsers = () => {
         const search = (userSearch.value || '').trim();
         const empty = userEmptyField.value;
-        const sort = userSortBy.value[0] || { key: 'last_login_at', order: 'desc' };
-        const offset = (userPage.value - 1) * userItemsPerPage.value;
-        const query = '?limit=' + userItemsPerPage.value + '&offset=' + offset
-          + '&sort=' + encodeURIComponent(sort.key || 'last_login_at') + '&order=' + encodeURIComponent(sort.order || 'desc')
-          + (empty ? '&empty=' + encodeURIComponent(empty) : '')
-          + (search && !empty ? '&q=' + encodeURIComponent(search) : '');
-        const out = await api('/api/v1/admin/users' + query);
-        users.value = out.items || [];
-        userTotal.value = out.total || 0;
+        const filter = empty ? '&empty=' + encodeURIComponent(empty) : (search ? '&q=' + encodeURIComponent(search) : '');
+        return loadTablePage('/api/v1/admin/users', users, userTotal, userPage, userItemsPerPage.value, userSortBy, filter);
       };
       const searchUsers = () => call(async () => {
         const term = (userSearch.value || '').trim();
@@ -1130,11 +1101,7 @@ import { template } from './template.js';
         userPage.value = 1;
         switchView('users');
       };
-      const sortUsers = (sortBy) => call(async () => {
-        userSortBy.value = Array.isArray(sortBy) && sortBy.length ? sortBy : [{ key: 'last_login_at', order: 'desc' }];
-        userPage.value = 1;
-        await loadUsers();
-      });
+      const sortUsers = sortTable(userSortBy, userPage, loadUsers, [{ key: 'last_login_at', order: 'desc' }]);
       const ensureViewAllowed = () => {
         if (canView(view.value)) return;
         const first = visibleNav.value[0];
@@ -1219,12 +1186,13 @@ import { template } from './template.js';
           if (view.value === 'overview') await loadOverview();
           else if (view.value === 'users') { if (canRead('overview')) await loadOverviewScale(); await loadUsers(); }
           else if (view.value === 'admins') await loadAdmins();
-          else if (view.value === 'risk') risks.value = (await api('/api/v1/admin/risk-events?limit=100')).items || [];
+          else if (view.value === 'devices') await loadDevices();
+          else if (view.value === 'risk') await loadRisks();
           else if (view.value === 'library') await loadLibrary();
           else if (view.value === 'share-codes') await loadShareCodes();
           else if (view.value === 'app-config') await Promise.all([canRead('app-release') && loadRelease(), canRead('app-release') && loadReleaseTest(), canRead('school-calendar') && loadSchoolCalendar()]);
           else if (view.value === 'web-config') await loadSettings();
-          else if (view.value === 'audit') audit.value = ((await api('/api/v1/admin/audit?limit=100')).items || []).map(item => Object.assign({}, item, { target_text: [item.target_type, item.target_id].filter(Boolean).join(' ') }));
+          else if (view.value === 'audit') await loadAudit();
         });
       };
       // 每次进入页面选择当前管理员有权访问的默认模块。
@@ -1315,14 +1283,12 @@ import { template } from './template.js';
       };
       const openNewBank = () => call(async () => {
         bankEditing.value = false;
-        bankCourseCodes.value = [];
         bankJSON.value = JSON.stringify(emptyBankTemplate(), null, 2);
         bankDialog.value = true;
       });
       const editBank = (row) => call(async () => {
         const out = await api('/api/v1/admin/question-banks/' + encodeURIComponent(rawItem(row).id));
         bankEditing.value = true;
-        bankCourseCodes.value = out.questionBank.courseCodes.slice();
         bankJSON.value = JSON.stringify({
           questionBank: {
             id: out.questionBank.id,
@@ -1346,7 +1312,7 @@ import { template } from './template.js';
         // unknown JSON fields, so it must not be echoed in the payload.
         delete bank.id;
         delete bank.courseCode;
-        bank.courseCodes = (bankCourseCodes.value || []).map((code) => String(code).trim()).filter(Boolean);
+        delete bank.courseCodes;
         const payload = { questionBank: bank };
         const path = '/api/v1/admin/question-banks' + (bankEditing.value ? '/' + encodeURIComponent(bankID) : '');
         const editing = bankEditing.value;
@@ -1448,7 +1414,7 @@ import { template } from './template.js';
         const next = item.status === 'disabled' ? 'active' : 'disabled';
         if (!window.confirm((next === 'disabled' ? '确定停用' : '确定启用') + '题库“' + item.name + '”吗？')) return;
         await api('/api/v1/admin/question-banks/' + encodeURIComponent(item.id) + '/status', { method: 'PATCH', body: JSON.stringify({ status: next }) });
-        notify(next === 'disabled' ? '题库已停用' : '题库已启用'); await Promise.all([loadBanks(), loadArchivedBanks()]);
+        notify(next === 'disabled' ? '题库已停用' : '题库已启用'); await loadBanks();
       });
       const removeBank = (row) => call(async () => {
         const item = rawItem(row);
@@ -1492,7 +1458,8 @@ import { template } from './template.js';
       const clearRiskEvents = () => call(async () => {
         if (!window.confirm('确定清空全部风控记录吗？此操作不可恢复。')) return;
         const out = await api('/api/v1/admin/risk-events', { method: 'DELETE' });
-        notify('已清空 ' + (out.deleted || 0) + ' 条风控记录'); await load();
+        notify('已清空 ' + (out.deleted || 0) + ' 条风控记录'); riskPage.value = 1;
+        await loadRisks();
       });
       const acknowledge = (risk) => call(async () => {
         const row = rawItem(risk);
@@ -1505,11 +1472,6 @@ import { template } from './template.js';
         return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) ? formatDateTime(value) : value;
       };
       // 课程编号较长（32 位），表格里只展示前 9 位，完整值放 title 里。
-      const shortCourseCode = (code) => {
-        const value = String(code == null ? '' : code).trim();
-        return value.length > 9 ? value.slice(0, 9) + '…' : value;
-      };
-      const courseCodesText = (codes) => (Array.isArray(codes) ? codes.filter(Boolean).map(shortCourseCode).join('、') : '') || '-';
       // 按整份数据里最长的一行算列宽，并缓存成只增不减：翻页或刷新时表头不会跳动。
       const fittedWidths = {};
       const displayWidth = (text) => {
@@ -1551,16 +1513,16 @@ import { template } from './template.js';
 
       return {
         logged, drawer, mdAndUp, view, loading, error, overview, breakdown, series, users, devices, risks, audit,
-        banks, bankTotal, bankPage, bankItemsPerPage, bankSortBy, bankDialog, bankEditing, bankJSON, bankCourseCodes, courseCodesText, archivedBanks, archivedBankTotal, archivedBankHeaders, loadArchivedBanks, setBankArchived, releaseConfig, releaseForm, releaseTestConfig, releaseTestForm, settingGroups, settingGroupIcon, settingTabLabel, settingsForm, loadSettings, saveSettings, settingTab, appConfigTab, libraryTab, schoolCalendarConfig, schoolCalendarDays, schoolCalendarSlotsText, schoolCalendarRange, schoolCalendarTableKey, schoolCalendarRebuildDialog, schoolCalendarColleges, schoolCalendarCollegeOptions, schoolCalendarScope, schoolCalendarScopeItems, schoolCalendarScopeItemProps, schoolCalendarExceptionsJson, selectSchoolCalendarScope, saveSchoolCalendarExceptions, clearSchoolCalendarCollege,
-        cdks, cdkTotal, cdkPage, cdkItemsPerPage, cdkSortBy, cdkDialog, cdkRevealDialog, cdkForm, createdCDKs, cdkSearch, shareCodes, shareCodesTotal, shareCodePage, shareCodeItemsPerPage, shareCodeSortBy, shareCodeDialog, shareCodeJSON, shareCodeKind, createdShareCode, shareCodeDetail, shareCodeDetailDialog, shareCodeDetailJSON, userSearch, userPage, userItemsPerPage, userTotal, userSortBy, adminPage, devicePage, riskPage, auditPage, calendarPage, archivedBankPage, pageCount, pagedSlice,
+        banks, bankTotal, bankPage, bankItemsPerPage, bankSortBy, bankDialog, bankEditing, bankJSON, archivedBanks, archivedBankTotal, archivedBankPage, archivedBankSortBy, loadArchivedBanks, sortArchivedBanks, setBankArchived, releaseConfig, releaseForm, releaseTestConfig, releaseTestForm, settingGroups, settingGroupIcon, settingTabLabel, settingsForm, loadSettings, saveSettings, settingTab, appConfigTab, libraryTab, schoolCalendarConfig, schoolCalendarDays, schoolCalendarSlotsText, schoolCalendarRange, schoolCalendarTableKey, schoolCalendarRebuildDialog, schoolCalendarColleges, schoolCalendarCollegeOptions, schoolCalendarScope, schoolCalendarScopeItems, schoolCalendarScopeItemProps, schoolCalendarExceptionsJson, selectSchoolCalendarScope, saveSchoolCalendarExceptions, clearSchoolCalendarCollege,
+        cdks, cdkTotal, cdkPage, cdkItemsPerPage, cdkSortBy, cdkDialog, cdkRevealDialog, cdkForm, createdCDKs, cdkSearch, shareCodes, shareCodesTotal, shareCodePage, shareCodeItemsPerPage, shareCodeSortBy, shareCodeDialog, shareCodeJSON, shareCodeKind, createdShareCode, shareCodeDetail, shareCodeDetailDialog, shareCodeDetailJSON, userSearch, userPage, userItemsPerPage, userTotal, userSortBy, adminPage, devicePage, riskPage, auditPage, deviceTotal, riskTotal, auditTotal, TABLE_PAGE_SIZE, pageCount,
         shareCodeHeaders,
         selectedUser, userDialog, loginForm, userStatus, snackbar, overviewDialog, overviewScaleInput, scaleOverviewValue, applyOverviewScale, resetOverviewScale, chartEl, platformChartEl, collegeChartEl, eventChartEl, featureChartEl, cdnStats, cdnTab, cdnDomains, cdnDomain, cdnChartEl, cdnCards, cdnPackage, cdnLoading, cdnError, loadCDNStats, formatBytes, formatBitrate, formatPercent, hostStats, hostLoading, hostError, hostChartEl, hostCards, loadHostStats, refreshActiveStats, activePackage, formatBytesIEC, bucketStats, bucketLoading, bucketError, bucketChartEl, bucketCards, activeBucket, activeBucketKey, loadBucketStats, formatStorageMB, nav, visibleNav, title, statCards, adminName, canRead, canWrite, canEditView, settingPermission, canWriteSettingGroup,
         platformRows, versionRows, collegeRows, classRows, eventRows, cdkActivationRows, featureRows, userDetails, userHeaders, deviceHeaders, riskHeaders, auditHeaders, userDeviceHeaders,
-        sortedRows, riskSortBy, auditSortBy, archivedBankSortBy,
-        sortRisks, sortAudit, sortArchivedBanks,
+        deviceSortBy, riskSortBy, auditSortBy,
+        loadDevices, loadRisks, loadAudit, sortDevices, sortRisks, sortAudit,
         bankHeaders, cdkHeaders, riskOptions, bankStatusOptions, bankNewOptions, bankCDKOptions, questionTypeOptions, bankPageCount, login, logout, switchView, load, loadBanks, loadCDKs, searchCDKs, loadShareCodes, loadRelease, loadReleaseTest, loadSchoolCalendar, openSchoolCalendarRebuild, confirmSchoolCalendarRebuild, sortBanks, sortCDKs, sortShareCodes, saveRelease, saveReleaseTest, saveSchoolCalendar, loadUsers, searchUsers, filterUsersBy, sortUsers,
-        showUser, closeUser, setStatus, disableUser, setRiskDeviceStatus, clearRiskEvents, acknowledge, openNewBank, closeBankEditor, setBankDialog, editBank, saveBank, setBankStatus, removeBank, setBankArchived, openNewCDK, createCDK, copyCDK, setCDKStatus, openShareCodeDialog, createShareCode, deleteShareCode, openShareCodeDetail, rawItem, valueOrDash, formatDateTime, statusColor, statusLabel, riskTypeLabel, eventTypeLabel, actionLabel, riskStatusColor,
-        shortCourseCode, fitHeaders,
+        showUser, closeUser, setStatus, disableUser, setRiskDeviceStatus, clearRiskEvents, acknowledge, openNewBank, closeBankEditor, setBankDialog, editBank, saveBank, setBankStatus, removeBank, openNewCDK, createCDK, copyCDK, setCDKStatus, openShareCodeDialog, createShareCode, deleteShareCode, openShareCodeDetail, rawItem, valueOrDash, formatDateTime, statusColor, statusLabel, riskTypeLabel, eventTypeLabel, actionLabel, riskStatusColor,
+        fitHeaders,
         admins, adminDialog, adminEditingId, adminForm, adminPermsForm, adminPageOptions, adminPermOptions, adminHeaders, loadAdmins, openNewAdmin, editAdmin, saveAdmin, deleteAdmin, adminPermSummary, randomAdminKey
       };
     },

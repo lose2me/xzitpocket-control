@@ -30,21 +30,32 @@ func (s *Store) CreateRiskEvent(ctx context.Context, event RiskEvent) error {
 	return err
 }
 
-func (s *Store) ListRiskEvents(ctx context.Context, limit, offset int, acknowledged *bool) ([]RiskEvent, error) {
+func (s *Store) ListRiskEvents(ctx context.Context, limit, offset int, acknowledged *bool, sort, order string) ([]RiskEvent, int, error) {
 	query := "SELECT r.id, r.type, r.user_id, u.display_name, u.class_name, r.device_id, d.app_version, d.revoked_at, r.observed_count, r.window_start, r.window_end, r.detail_json, r.created_at, r.acknowledged_at FROM risk_events r LEFT JOIN users u ON u.id = r.user_id LEFT JOIN devices d ON d.id = r.device_id"
-	var args []any
+	var filter string
 	if acknowledged != nil {
+		filter = " WHERE r.acknowledged_at IS NULL"
 		if *acknowledged {
-			query += " WHERE acknowledged_at IS NOT NULL"
-		} else {
-			query += " WHERE acknowledged_at IS NULL"
+			filter = " WHERE r.acknowledged_at IS NOT NULL"
 		}
 	}
-	query += " ORDER BY r.created_at DESC LIMIT ? OFFSET ?"
-	args = append(args, limit, offset)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	var total int
+	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM risk_events r"+filter).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	columns := map[string]string{
+		"type":           "r.type",
+		"class_name":     "u.class_name",
+		"display_name":   "u.display_name",
+		"app_version":    "d.app_version COLLATE app_version_order",
+		"observed_count": "r.observed_count",
+		"created_at":     "r.created_at",
+	}
+	orderBy := adminListOrderBy(sort, order, columns, "r.created_at DESC", "r.id")
+	query += filter + " ORDER BY " + orderBy + " LIMIT ? OFFSET ?"
+	rows, err := s.DB.QueryContext(ctx, query, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var result []RiskEvent
@@ -57,7 +68,7 @@ func (s *Store) ListRiskEvents(ctx context.Context, limit, offset int, acknowled
 		var acknowledgedAt sql.NullInt64
 		if err := rows.Scan(&event.ID, &event.Type, &userID, &displayName, &className, &deviceID, &deviceAppVersion, &deviceRevokedAt, &event.ObservedCount,
 			&start, &end, &detail, &created, &acknowledgedAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		event.UserID = userID.String
 		event.DisplayName = displayName.String
@@ -72,7 +83,7 @@ func (s *Store) ListRiskEvents(ctx context.Context, limit, offset int, acknowled
 		event.AcknowledgedAt = nullableTime(acknowledgedAt)
 		result = append(result, event)
 	}
-	return result, rows.Err()
+	return result, total, rows.Err()
 }
 
 func (s *Store) ClearRiskEvents(ctx context.Context) (int64, error) {

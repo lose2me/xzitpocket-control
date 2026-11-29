@@ -83,21 +83,10 @@ CREATE TABLE IF NOT EXISTS question_banks (
     name TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
     requires_cdk INTEGER NOT NULL DEFAULT 0 CHECK (requires_cdk IN (0, 1)),
-    course_code TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     archived_at INTEGER NOT NULL DEFAULT 0
 );
-
--- A question bank may be shared by several courses. question_banks.course_code
--- keeps the first association for sorting.
-CREATE TABLE IF NOT EXISTS question_bank_courses (
-    question_bank_id TEXT NOT NULL REFERENCES question_banks(id) ON DELETE CASCADE,
-    course_code TEXT NOT NULL,
-    PRIMARY KEY (question_bank_id, course_code)
-);
-
-CREATE INDEX IF NOT EXISTS idx_question_bank_courses_code ON question_bank_courses(course_code);
 
 CREATE TABLE IF NOT EXISTS questions (
     id TEXT PRIMARY KEY,
@@ -246,6 +235,7 @@ CREATE TABLE IF NOT EXISTS share_codes (
 
 CREATE INDEX IF NOT EXISTS idx_events_time_type ON activity_events(occurred_at, type);
 CREATE INDEX IF NOT EXISTS idx_events_user_time ON activity_events(user_id, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_identities_user_provider ON identities(user_id, provider);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_device ON sessions(user_id, device_id, revoked_at);
 -- Batch revocation by device (device ban, force logout) filters on device_id only.
 CREATE INDEX IF NOT EXISTS idx_sessions_device ON sessions(device_id, revoked_at);

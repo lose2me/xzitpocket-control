@@ -69,9 +69,18 @@ func (s *Store) SetDeviceRevoked(ctx context.Context, id string, revoked bool, n
 	return nil
 }
 
-func (s *Store) ListDevices(ctx context.Context, limit, offset int) ([]Device, error) {
+func (s *Store) ListDevices(ctx context.Context, limit, offset int, sort, order string) ([]Device, error) {
+	columns := map[string]string{
+		"device_serial":   "device_serial",
+		"platform":        "platform",
+		"app_version":     "app_version COLLATE app_version_order",
+		"installation_id": "installation_id",
+		"last_seen_at":    "last_seen_at",
+		"status":          "(revoked_at IS NOT NULL)",
+	}
+	orderBy := adminListOrderBy(sort, order, columns, "last_seen_at DESC", "id")
 	rows, err := s.DB.QueryContext(ctx,
-		"SELECT id, device_serial, installation_id, device_token_hash, public_key, platform, app_version, created_at, last_seen_at, revoked_at FROM devices ORDER BY last_seen_at DESC LIMIT ? OFFSET ?",
+		"SELECT id, device_serial, installation_id, device_token_hash, public_key, platform, app_version, created_at, last_seen_at, revoked_at FROM devices ORDER BY "+orderBy+" LIMIT ? OFFSET ?",
 		limit, offset)
 	if err != nil {
 		return nil, err
